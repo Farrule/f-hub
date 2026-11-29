@@ -117,6 +117,7 @@ interface Props {
   capabilities: RemapCapabilities;
   saving: boolean;
   onSave: (slotId: string, action: RemapAction) => Promise<void>;
+  onReset: (slotId: string) => Promise<void>;
 }
 
 function getInitialTab(action?: RemapAction): EditorTab {
@@ -138,7 +139,13 @@ function getInitialTab(action?: RemapAction): EditorTab {
   }
 }
 
-export function ActionEditor({ slot, capabilities, saving, onSave }: Props) {
+export function ActionEditor({
+  slot,
+  capabilities,
+  saving,
+  onSave,
+  onReset,
+}: Props) {
   const a = slot?.action;
 
   const [tab, setTab] = useState<EditorTab>(() => getInitialTab(a));
@@ -378,14 +385,24 @@ export function ActionEditor({ slot, capabilities, saving, onSave }: Props) {
         )}
       </div>
 
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => onSave(slot.slot_id, buildAction())}
-        className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
-      >
-        {saving ? "書き込み中..." : "デバイスへ書き込む"}
-      </button>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onSave(slot.slot_id, buildAction())}
+          className="flex-1 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
+        >
+          {saving ? "書き込み中..." : "デバイスへ書き込む"}
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onReset(slot.slot_id)}
+          className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-xs font-medium text-slate-300 hover:border-rose-500/50 hover:text-rose-300 disabled:opacity-40 disabled:cursor-not-allowed transition"
+        >
+          初期化
+        </button>
+      </div>
     </div>
   );
 }

@@ -12,6 +12,8 @@ pub enum RemapKind {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemapCapabilities {
     pub kind: RemapKind,
+    /// オンボードプロファイル数 (既定 1)
+    pub profile_count: u8,
     /// レイヤー数（マウス等の単一レイヤー時は 1）
     pub layer_count: u8,
     /// キーボードの行数（マウス時は None）
@@ -95,6 +97,7 @@ pub struct RemapSlot {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemapState {
     pub device_id: String,
+    pub profile: u8,
     pub layer: u8,
     pub capabilities: RemapCapabilities,
     pub slots: Vec<RemapSlot>,
@@ -104,6 +107,8 @@ pub struct RemapState {
 #[derive(Debug, Clone, Deserialize)]
 pub struct UpdateRemapRequest {
     #[serde(default)]
+    pub profile: u8,
+    #[serde(default)]
     pub layer: u8,
     pub slot_id: String,
     pub action: RemapAction,
@@ -112,6 +117,8 @@ pub struct UpdateRemapRequest {
 /// POST /api/devices/{id}/remap/reset のリクエスト
 #[derive(Debug, Clone, Deserialize)]
 pub struct ResetRemapRequest {
+    #[serde(default)]
+    pub profile: u8,
     #[serde(default)]
     pub layer: u8,
     /// None の場合は当該レイヤーの全スロットを初期値へ戻す

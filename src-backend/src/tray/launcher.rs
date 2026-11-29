@@ -58,7 +58,10 @@ fn open_windows(url: &str) -> Result<(), String> {
             .map(|_| ())
             .map_err(|e| format!("ブラウザ起動失敗 ({}): {e}", browser.display()))
     } else {
-        tracing::info!(url, "Edge/Chrome が見つからないため既定ブラウザで UI を開きます");
+        tracing::info!(
+            url,
+            "Edge/Chrome が見つからないため既定ブラウザで UI を開きます"
+        );
         Command::new("cmd")
             .args(["/C", "start", "", url])
             .creation_flags(CREATE_NO_WINDOW)
@@ -106,11 +109,11 @@ fn find_ui_windows() -> Vec<windows_sys::Win32::Foundation::HWND> {
     use std::path::Path;
     use windows_sys::Win32::Foundation::{CloseHandle, HWND};
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetWindowTextLengthW, GetWindowTextW,
-        GetWindowThreadProcessId, IsWindowVisible,
+        EnumWindows, GetClassNameW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+        IsWindowVisible,
     };
 
     unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: isize) -> i32 {
@@ -187,7 +190,7 @@ fn find_ui_windows() -> Vec<windows_sys::Win32::Foundation::HWND> {
 #[cfg(target_os = "windows")]
 fn focus_existing_window() -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
+        BringWindowToTop, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
     };
 
     let windows = find_ui_windows();

@@ -1,5 +1,5 @@
 use axum::body::Body;
-use axum::http::{header, StatusCode, Uri};
+use axum::http::{StatusCode, Uri, header};
 use axum::response::Response;
 use rust_embed::Embed;
 
@@ -15,7 +15,9 @@ pub async fn static_handler(uri: Uri) -> Response {
         return Response::builder()
             .status(StatusCode::NOT_FOUND)
             .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(r#"{"errors":["API エンドポイントが見つかりません"]}"#))
+            .body(Body::from(
+                r#"{"errors":["API エンドポイントが見つかりません"]}"#,
+            ))
             .unwrap();
     }
 

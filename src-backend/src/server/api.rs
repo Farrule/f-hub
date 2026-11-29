@@ -1,14 +1,14 @@
 use crate::config::Config;
 use crate::daemon::state::DaemonHandle;
+use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::response::{IntoResponse};
-use axum::Json;
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
-use tokio_stream::wrappers::WatchStream;
 use tokio_stream::StreamExt;
+use tokio_stream::wrappers::WatchStream;
 
 #[derive(Deserialize)]
 pub struct SwitchProfileRequest {
@@ -133,11 +133,9 @@ pub async fn put_config(
             }),
         )
             .into_response(),
-        Err(errors) => (
-            StatusCode::BAD_REQUEST,
-            Json(ErrorListResponse { errors }),
-        )
-            .into_response(),
+        Err(errors) => {
+            (StatusCode::BAD_REQUEST, Json(ErrorListResponse { errors })).into_response()
+        }
     }
 }
 
@@ -156,7 +154,7 @@ fn list_visible_processes() -> Vec<String> {
     use std::path::Path;
     use windows_sys::Win32::Foundation::{CloseHandle, HWND};
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible,
@@ -208,10 +206,9 @@ fn list_visible_processes() -> Vec<String> {
 
 pub async fn open_ui(State(handle): State<DaemonHandle>) -> impl IntoResponse {
     let url = handle.ui_url().to_string();
-    let res = tokio::task::spawn_blocking(move || {
-        crate::tray::launcher::focus_or_open_ui_window(&url)
-    })
-    .await;
+    let res =
+        tokio::task::spawn_blocking(move || crate::tray::launcher::focus_or_open_ui_window(&url))
+            .await;
 
     match res {
         Ok(Ok(())) => (
@@ -239,6 +236,8 @@ pub async fn open_ui(State(handle): State<DaemonHandle>) -> impl IntoResponse {
 #[derive(serde::Deserialize)]
 pub struct RemapQuery {
     #[serde(default)]
+    pub profile: u8,
+    #[serde(default)]
     pub layer: u8,
 }
 
@@ -247,7 +246,7 @@ pub async fn get_device_remap(
     axum::extract::Path(id): axum::extract::Path<String>,
     axum::extract::Query(query): axum::extract::Query<RemapQuery>,
 ) -> impl IntoResponse {
-    match handle.read_remap(id, query.layer).await {
+    match handle.read_remap(id, query.profile, query.layer).await {
         Ok(state) => (StatusCode::OK, Json(state)).into_response(),
         Err(err) => (
             StatusCode::BAD_REQUEST,
@@ -263,7 +262,7 @@ pub async fn put_device_remap(
     Json(req): Json<crate::remap::UpdateRemapRequest>,
 ) -> impl IntoResponse {
     match handle
-        .write_remap(id, req.layer, req.slot_id, req.action)
+        .write_remap(id, req.profile, req.layer, req.slot_id, req.action)
         .await
     {
         Ok(state) => (StatusCode::OK, Json(state)).into_response(),
@@ -280,7 +279,10 @@ pub async fn reset_device_remap(
     axum::extract::Path(id): axum::extract::Path<String>,
     Json(req): Json<crate::remap::ResetRemapRequest>,
 ) -> impl IntoResponse {
-    match handle.reset_remap(id, req.layer, req.slot_id).await {
+    match handle
+        .reset_remap(id, req.profile, req.layer, req.slot_id)
+        .await
+    {
         Ok(state) => (StatusCode::OK, Json(state)).into_response(),
         Err(err) => (
             StatusCode::BAD_REQUEST,

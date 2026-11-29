@@ -1,3 +1,4 @@
+#![allow(clippy::missing_const_for_thread_local)]
 use tokio::sync::mpsc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,12 +15,14 @@ pub struct ActiveAppWatcher {
 
 impl ActiveAppWatcher {
     /// アクティブウィンドウ監視を開始し、イベント受信用チャネルを返す
+    #[allow(clippy::missing_const_for_thread_local)]
     pub fn start() -> Result<(Self, mpsc::UnboundedReceiver<AppEvent>), String> {
         let (tx, rx) = mpsc::unbounded_channel();
         Self::start_platform(tx).map(|watcher| (watcher, rx))
     }
 
     /// 監視スレッドへ終了通知を送り、クリーンに停止する
+    #[allow(clippy::missing_const_for_thread_local)]
     pub fn stop(mut self) {
         #[cfg(target_os = "windows")]
         unsafe {
@@ -47,15 +50,13 @@ mod platform {
     use tokio::sync::mpsc;
     use windows_sys::Win32::Foundation::{CloseHandle, HWND};
     use windows_sys::Win32::System::Threading::{
-        GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
-        PROCESS_QUERY_LIMITED_INFORMATION,
+        GetCurrentThreadId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
     };
-    use windows_sys::Win32::UI::Accessibility::{
-        SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK,
-    };
+    use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
-        TranslateMessage, EVENT_SYSTEM_FOREGROUND, MSG, WINEVENT_OUTOFCONTEXT,
+        DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GetForegroundWindow, GetMessageW,
+        GetWindowThreadProcessId, MSG, TranslateMessage, WINEVENT_OUTOFCONTEXT,
         WINEVENT_SKIPOWNPROCESS,
     };
 
@@ -64,9 +65,8 @@ mod platform {
     }
 
     impl ActiveAppWatcher {
-        pub(super) fn start_platform(
-            tx: mpsc::UnboundedSender<AppEvent>,
-        ) -> Result<Self, String> {
+        #[allow(clippy::missing_const_for_thread_local)]
+        pub(super) fn start_platform(tx: mpsc::UnboundedSender<AppEvent>) -> Result<Self, String> {
             let (ready_tx, ready_rx) = std_mpsc::sync_channel::<Result<u32, String>>(1);
 
             let handle = std::thread::Builder::new()
@@ -88,7 +88,8 @@ mod platform {
                     };
 
                     if hook.is_null() {
-                        let _ = ready_tx.send(Err("SetWinEventHook の登録に失敗しました".to_string()));
+                        let _ =
+                            ready_tx.send(Err("SetWinEventHook の登録に失敗しました".to_string()));
                         EVENT_TX.with(|cell| *cell.borrow_mut() = None);
                         return;
                     }
@@ -138,6 +139,7 @@ mod platform {
         }
     }
 
+    #[allow(clippy::missing_const_for_thread_local)]
     fn emit_hwnd(hwnd: HWND) {
         if hwnd.is_null() {
             return;
@@ -152,6 +154,7 @@ mod platform {
         });
     }
 
+    #[allow(clippy::missing_const_for_thread_local)]
     fn query_app_event(hwnd: HWND) -> Option<AppEvent> {
         let mut pid: u32 = 0;
         unsafe {
@@ -195,9 +198,7 @@ mod platform {
     use tokio::sync::mpsc;
 
     impl ActiveAppWatcher {
-        pub(super) fn start_platform(
-            _tx: mpsc::UnboundedSender<AppEvent>,
-        ) -> Result<Self, String> {
+        pub(super) fn start_platform(_tx: mpsc::UnboundedSender<AppEvent>) -> Result<Self, String> {
             tracing::warn!("この OS の ActiveAppWatcher は未実装です（macOS 対応時に追加予定）");
             Ok(Self { handle: None })
         }

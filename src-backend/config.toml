@@ -4,7 +4,7 @@ battery_poll_sec = 120
 low_battery_threshold = 20
 
 [default]
-hyzen = 0
+hyzen = 1
 m6-8k = 1
 pulsar = 1
 
@@ -17,4 +17,4 @@ match_exe = [
 ]
 
 [rules.profiles]
-hyzen = 0
+hyzen = 1

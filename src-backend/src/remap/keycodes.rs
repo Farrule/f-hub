@@ -19,45 +19,133 @@ pub const QMK_KC_TRNS: u16 = 0x0001;
 /// 正規化キー名 ⇔ USB HID Keyboard Usage ID (Page 0x07) 対応表
 const KEY_TABLE: &[(&str, u8)] = &[
     // アルファベット
-    ("A", 0x04), ("B", 0x05), ("C", 0x06), ("D", 0x07), ("E", 0x08),
-    ("F", 0x09), ("G", 0x0A), ("H", 0x0B), ("I", 0x0C), ("J", 0x0D),
-    ("K", 0x0E), ("L", 0x0F), ("M", 0x10), ("N", 0x11), ("O", 0x12),
-    ("P", 0x13), ("Q", 0x14), ("R", 0x15), ("S", 0x16), ("T", 0x17),
-    ("U", 0x18), ("V", 0x19), ("W", 0x1A), ("X", 0x1B), ("Y", 0x1C),
+    ("A", 0x04),
+    ("B", 0x05),
+    ("C", 0x06),
+    ("D", 0x07),
+    ("E", 0x08),
+    ("F", 0x09),
+    ("G", 0x0A),
+    ("H", 0x0B),
+    ("I", 0x0C),
+    ("J", 0x0D),
+    ("K", 0x0E),
+    ("L", 0x0F),
+    ("M", 0x10),
+    ("N", 0x11),
+    ("O", 0x12),
+    ("P", 0x13),
+    ("Q", 0x14),
+    ("R", 0x15),
+    ("S", 0x16),
+    ("T", 0x17),
+    ("U", 0x18),
+    ("V", 0x19),
+    ("W", 0x1A),
+    ("X", 0x1B),
+    ("Y", 0x1C),
     ("Z", 0x1D),
     // 数字
-    ("1", 0x1E), ("2", 0x1F), ("3", 0x20), ("4", 0x21), ("5", 0x22),
-    ("6", 0x23), ("7", 0x24), ("8", 0x25), ("9", 0x26), ("0", 0x27),
+    ("1", 0x1E),
+    ("2", 0x1F),
+    ("3", 0x20),
+    ("4", 0x21),
+    ("5", 0x22),
+    ("6", 0x23),
+    ("7", 0x24),
+    ("8", 0x25),
+    ("9", 0x26),
+    ("0", 0x27),
     // 制御・記号
-    ("Enter", 0x28), ("Escape", 0x29), ("Backspace", 0x2A), ("Tab", 0x2B),
-    ("Space", 0x2C), ("Minus", 0x2D), ("Equal", 0x2E), ("LBracket", 0x2F),
-    ("RBracket", 0x30), ("Backslash", 0x31), ("Semicolon", 0x33), ("Quote", 0x34),
-    ("Grave", 0x35), ("Comma", 0x36), ("Period", 0x37), ("Slash", 0x38),
+    ("Enter", 0x28),
+    ("Escape", 0x29),
+    ("Backspace", 0x2A),
+    ("Tab", 0x2B),
+    ("Space", 0x2C),
+    ("Minus", 0x2D),
+    ("Equal", 0x2E),
+    ("LBracket", 0x2F),
+    ("RBracket", 0x30),
+    ("Backslash", 0x31),
+    ("Semicolon", 0x33),
+    ("Quote", 0x34),
+    ("Grave", 0x35),
+    ("Comma", 0x36),
+    ("Period", 0x37),
+    ("Slash", 0x38),
     ("CapsLock", 0x39),
     // ファンクションキー
-    ("F1", 0x3A), ("F2", 0x3B), ("F3", 0x3C), ("F4", 0x3D),
-    ("F5", 0x3E), ("F6", 0x3F), ("F7", 0x40), ("F8", 0x41),
-    ("F9", 0x42), ("F10", 0x43), ("F11", 0x44), ("F12", 0x45),
-    ("F13", 0x68), ("F14", 0x69), ("F15", 0x6A), ("F16", 0x6B),
-    ("F17", 0x6C), ("F18", 0x6D), ("F19", 0x6E), ("F20", 0x6F),
-    ("F21", 0x70), ("F22", 0x71), ("F23", 0x72), ("F24", 0x73),
+    ("F1", 0x3A),
+    ("F2", 0x3B),
+    ("F3", 0x3C),
+    ("F4", 0x3D),
+    ("F5", 0x3E),
+    ("F6", 0x3F),
+    ("F7", 0x40),
+    ("F8", 0x41),
+    ("F9", 0x42),
+    ("F10", 0x43),
+    ("F11", 0x44),
+    ("F12", 0x45),
+    ("F13", 0x68),
+    ("F14", 0x69),
+    ("F15", 0x6A),
+    ("F16", 0x6B),
+    ("F17", 0x6C),
+    ("F18", 0x6D),
+    ("F19", 0x6E),
+    ("F20", 0x6F),
+    ("F21", 0x70),
+    ("F22", 0x71),
+    ("F23", 0x72),
+    ("F24", 0x73),
     // ナビゲーション
-    ("PrintScreen", 0x46), ("ScrollLock", 0x47), ("Pause", 0x48),
-    ("Insert", 0x49), ("Home", 0x4A), ("PageUp", 0x4B),
-    ("Delete", 0x4C), ("End", 0x4D), ("PageDown", 0x4E),
-    ("Right", 0x4F), ("Left", 0x50), ("Down", 0x51), ("Up", 0x52),
+    ("PrintScreen", 0x46),
+    ("ScrollLock", 0x47),
+    ("Pause", 0x48),
+    ("Insert", 0x49),
+    ("Home", 0x4A),
+    ("PageUp", 0x4B),
+    ("Delete", 0x4C),
+    ("End", 0x4D),
+    ("PageDown", 0x4E),
+    ("Right", 0x4F),
+    ("Left", 0x50),
+    ("Down", 0x51),
+    ("Up", 0x52),
     // モディファイア単体
-    ("LCtrl", 0xE0), ("LShift", 0xE1), ("LAlt", 0xE2), ("LWin", 0xE3),
-    ("RCtrl", 0xE4), ("RShift", 0xE5), ("RAlt", 0xE6), ("RWin", 0xE7),
+    ("LCtrl", 0xE0),
+    ("LShift", 0xE1),
+    ("LAlt", 0xE2),
+    ("LWin", 0xE3),
+    ("RCtrl", 0xE4),
+    ("RShift", 0xE5),
+    ("RAlt", 0xE6),
+    ("RWin", 0xE7),
     // 日本語配列固有キー
-    ("Henkan", 0x8A), ("Muhenkan", 0x8B), ("Kana", 0x88), ("Ro", 0x87), ("Yen", 0x89),
+    ("Henkan", 0x8A),
+    ("Muhenkan", 0x8B),
+    ("Kana", 0x88),
+    ("Ro", 0x87),
+    ("Yen", 0x89),
     // テンキー (Numpad)
-    ("NumLock", 0x53), ("NumSlash", 0x54), ("NumAsterisk", 0x55),
-    ("NumMinus", 0x56), ("NumPlus", 0x57), ("NumEnter", 0x58),
-    ("Num1", 0x59), ("Num2", 0x5A), ("Num3", 0x5B),
-    ("Num4", 0x5C), ("Num5", 0x5D), ("Num6", 0x5E),
-    ("Num7", 0x5F), ("Num8", 0x60), ("Num9", 0x61),
-    ("Num0", 0x62), ("NumDot", 0x63),
+    ("NumLock", 0x53),
+    ("NumSlash", 0x54),
+    ("NumAsterisk", 0x55),
+    ("NumMinus", 0x56),
+    ("NumPlus", 0x57),
+    ("NumEnter", 0x58),
+    ("Num1", 0x59),
+    ("Num2", 0x5A),
+    ("Num3", 0x5B),
+    ("Num4", 0x5C),
+    ("Num5", 0x5D),
+    ("Num6", 0x5E),
+    ("Num7", 0x5F),
+    ("Num8", 0x60),
+    ("Num9", 0x61),
+    ("Num0", 0x62),
+    ("NumDot", 0x63),
 ];
 
 /// メディアコマンド ⇔ QMK 16bit コード対応表
@@ -137,8 +225,7 @@ pub fn action_to_qmk(action: &RemapAction) -> Result<u16, String> {
         RemapAction::Default => Ok(QMK_KC_TRNS),
         RemapAction::Disabled => Ok(QMK_KC_NO),
         RemapAction::Key { key, modifiers } => {
-            let hid = key_name_to_hid(key)
-                .ok_or_else(|| format!("未対応のキー名です: {key}"))?;
+            let hid = key_name_to_hid(key).ok_or_else(|| format!("未対応のキー名です: {key}"))?;
             let mut qmk = hid as u16;
             for m in modifiers {
                 match m.to_ascii_lowercase().as_str() {
@@ -163,20 +250,26 @@ pub fn action_to_qmk(action: &RemapAction) -> Result<u16, String> {
             .ok_or_else(|| format!("未対応のメディアコマンドです: {command}")),
         RemapAction::Special { code } => {
             let lower = code.to_ascii_lowercase();
-            if let Some(n) = lower.strip_prefix("to_").and_then(|s| s.parse::<u16>().ok()) {
-                if n <= 31 {
-                    return Ok(0x5200 + n);
-                }
+            if let Some(n) = lower
+                .strip_prefix("to_")
+                .and_then(|s| s.parse::<u16>().ok())
+                && n <= 31
+            {
+                return Ok(0x5200 + n);
             }
-            if let Some(n) = lower.strip_prefix("mo_").and_then(|s| s.parse::<u16>().ok()) {
-                if n <= 31 {
-                    return Ok(0x5220 + n);
-                }
+            if let Some(n) = lower
+                .strip_prefix("mo_")
+                .and_then(|s| s.parse::<u16>().ok())
+                && n <= 31
+            {
+                return Ok(0x5220 + n);
             }
-            if let Some(n) = lower.strip_prefix("tg_").and_then(|s| s.parse::<u16>().ok()) {
-                if n <= 31 {
-                    return Ok(0x5240 + n);
-                }
+            if let Some(n) = lower
+                .strip_prefix("tg_")
+                .and_then(|s| s.parse::<u16>().ok())
+                && n <= 31
+            {
+                return Ok(0x5240 + n);
             }
             Err(format!("VIA で未対応の特殊機能です: {code}"))
         }
@@ -226,13 +319,13 @@ pub fn qmk_to_action(code: u16) -> RemapAction {
     // 基本キーまたは修飾付きキー (0x0004..=0x0FFF 範囲)
     let mod_bits = (code >> 8) as u8;
     let basic_hid = (code & 0x00FF) as u8;
-    if (mod_bits & 0xF0) == 0 {
-        if let Some(key_name) = hid_to_key_name(basic_hid) {
-            return RemapAction::Key {
-                key: key_name.to_string(),
-                modifiers: hid_mask_to_modifiers(mod_bits),
-            };
-        }
+    if (mod_bits & 0xF0) == 0
+        && let Some(key_name) = hid_to_key_name(basic_hid)
+    {
+        return RemapAction::Key {
+            key: key_name.to_string(),
+            modifiers: hid_mask_to_modifiers(mod_bits),
+        };
     }
 
     RemapAction::Raw {

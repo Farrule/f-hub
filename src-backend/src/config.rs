@@ -53,10 +53,10 @@ impl Config {
     pub fn default_config_path() -> PathBuf {
         #[cfg(target_os = "windows")]
         {
-            if let Ok(appdata) = std::env::var("APPDATA") {
-                if !appdata.trim().is_empty() {
-                    return PathBuf::from(appdata).join("F-HUB").join("config.toml");
-                }
+            if let Ok(appdata) = std::env::var("APPDATA")
+                && !appdata.trim().is_empty()
+            {
+                return PathBuf::from(appdata).join("F-HUB").join("config.toml");
             }
         }
 
@@ -89,10 +89,10 @@ impl Config {
         if let Some(p) = explicit {
             return p.to_path_buf();
         }
-        if let Ok(env_path) = std::env::var("FHUB_CONFIG") {
-            if !env_path.trim().is_empty() {
-                return PathBuf::from(env_path);
-            }
+        if let Ok(env_path) = std::env::var("FHUB_CONFIG")
+            && !env_path.trim().is_empty()
+        {
+            return PathBuf::from(env_path);
         }
         let local = PathBuf::from("config.toml");
         if local.exists() {
@@ -147,12 +147,11 @@ hyzen = 2
                 path.display()
             ));
         }
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent).map_err(|e| {
-                    format!("ディレクトリ作成失敗 ({}): {e}", parent.display())
-                })?;
-            }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("ディレクトリ作成失敗 ({}): {e}", parent.display()))?;
         }
         fs::write(path, Self::default_template())
             .map_err(|e| format!("ファイル書込失敗 ({}): {e}", path.display()))
@@ -272,13 +271,13 @@ hyzen = 2
                 continue;
             }
 
-            if let Some((min, max)) = caps.profile_slots {
-                if !(min..=max).contains(&slot) {
-                    errors.push(format!(
-                        "{section}: '{}' のスロット番号 {slot} は範囲外です（有効範囲: {min}〜{max}）",
-                        device_id
-                    ));
-                }
+            if let Some((min, max)) = caps.profile_slots
+                && !(min..=max).contains(&slot)
+            {
+                errors.push(format!(
+                    "{section}: '{}' のスロット番号 {slot} は範囲外です（有効範囲: {min}〜{max}）",
+                    device_id
+                ));
             }
         }
     }
@@ -288,12 +287,11 @@ hyzen = 2
         let serialized =
             toml::to_string_pretty(self).map_err(|e| format!("TOML シリアライズ失敗: {e}"))?;
 
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent).map_err(|e| {
-                    format!("ディレクトリ作成失敗 ({}): {e}", parent.display())
-                })?;
-            }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("ディレクトリ作成失敗 ({}): {e}", parent.display()))?;
         }
 
         let tmp = path.with_extension("toml.tmp");

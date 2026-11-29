@@ -99,15 +99,15 @@ pub enum DaemonCommand {
         config: Config,
         reply: oneshot::Sender<Result<(), Vec<String>>>,
     },
-    #[allow(dead_code)] // Step 3A-2 のトレイ終了メニューから使用
-    Shutdown,
     ReadRemap {
         device_id: String,
+        profile: u8,
         layer: u8,
         reply: tokio::sync::oneshot::Sender<Result<crate::remap::RemapState, String>>,
     },
     WriteRemap {
         device_id: String,
+        profile: u8,
         layer: u8,
         slot_id: String,
         action: crate::remap::RemapAction,
@@ -115,10 +115,13 @@ pub enum DaemonCommand {
     },
     ResetRemap {
         device_id: String,
+        profile: u8,
         layer: u8,
         slot_id: Option<String>,
         reply: tokio::sync::oneshot::Sender<Result<crate::remap::RemapState, String>>,
     },
+    #[allow(dead_code)] // Step 3A-2 のトレイ終了メニューから使用
+    Shutdown,
 }
 
 #[derive(Clone)]
@@ -216,12 +219,14 @@ impl DaemonHandle {
     pub async fn read_remap(
         &self,
         device_id: String,
+        profile: u8,
         layer: u8,
     ) -> Result<crate::remap::RemapState, String> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.cmd_tx
             .send(DaemonCommand::ReadRemap {
                 device_id,
+                profile,
                 layer,
                 reply: tx,
             })
@@ -233,6 +238,7 @@ impl DaemonHandle {
     pub async fn write_remap(
         &self,
         device_id: String,
+        profile: u8,
         layer: u8,
         slot_id: String,
         action: crate::remap::RemapAction,
@@ -241,6 +247,7 @@ impl DaemonHandle {
         self.cmd_tx
             .send(DaemonCommand::WriteRemap {
                 device_id,
+                profile,
                 layer,
                 slot_id,
                 action,
@@ -254,6 +261,7 @@ impl DaemonHandle {
     pub async fn reset_remap(
         &self,
         device_id: String,
+        profile: u8,
         layer: u8,
         slot_id: Option<String>,
     ) -> Result<crate::remap::RemapState, String> {
@@ -261,6 +269,7 @@ impl DaemonHandle {
         self.cmd_tx
             .send(DaemonCommand::ResetRemap {
                 device_id,
+                profile,
                 layer,
                 slot_id,
                 reply: tx,

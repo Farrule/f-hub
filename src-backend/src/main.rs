@@ -1,20 +1,20 @@
 mod config;
 mod daemon;
-mod remap;
 mod devices;
 mod model;
 mod protocols;
+mod remap;
 mod server;
 mod tray;
 
 use clap::{Parser, Subcommand};
+use config::Config;
 use hidapi::HidApi;
 use model::{BatteryInfo, Capabilities, ConnectionMode, DeviceKind};
 use serde::Serialize;
-use config::Config;
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use tracing_subscriber::EnvFilter;
-use std::io::IsTerminal;
 
 #[derive(Parser)]
 #[command(name = "f-hub", version, about = "F/HUB デバイス統合管理 CLI")]
@@ -146,15 +146,14 @@ fn cmd_list(api: &HidApi, as_json: bool) {
     }
 
     println!(
-        "{} {} {} {} {} {} {} {}",
+        "{} {} {} {} {} {} {} Product",
         pad_cell("ID", 10),
         pad_cell("Device", 22),
         pad_cell("Kind", 10),
         pad_cell("Mode", 8),
         pad_cell("VID:PID", 11),
         pad_cell("Profile", 8),
-        pad_cell("Remap", 10),
-        "Product"
+        pad_cell("Remap", 10)
     );
     println!("{}", "-".repeat(104));
     for e in entries {
@@ -220,13 +219,12 @@ fn cmd_battery(api: &HidApi, as_json: bool) {
     }
 
     println!(
-        "{} {} {} {} {} {}",
+        "{} {} {} {} {} Note",
         pad_cell("ID", 10),
         pad_cell("Device", 22),
         pad_cell("Mode", 8),
         pad_cell("Level", 8),
-        pad_cell("State", 14),
-        "Note"
+        pad_cell("State", 14)
     );
     println!("{}", "-".repeat(82));
     for e in entries {
@@ -291,14 +289,14 @@ fn cmd_profile(api: &HidApi, device_id: &str, slot: u8) {
         std::process::exit(1);
     }
 
-    if let Some((min, max)) = caps.profile_slots {
-        if !(min..=max).contains(&slot) {
-            eprintln!(
-                "{} のプロファイル番号は {min}〜{max} の範囲で指定してください",
-                drv.name()
-            );
-            std::process::exit(1);
-        }
+    if let Some((min, max)) = caps.profile_slots
+        && !(min..=max).contains(&slot)
+    {
+        eprintln!(
+            "{} のプロファイル番号は {min}〜{max} の範囲で指定してください",
+            drv.name()
+        );
+        std::process::exit(1);
     }
 
     match drv.switch_profile(api, slot) {
@@ -365,7 +363,6 @@ fn main() {
     match cli.command {
         Commands::InitConfig { output, force } => {
             cmd_init_config(output, force);
-            return;
         }
         Commands::Daemon {
             config,
@@ -375,7 +372,6 @@ fn main() {
             open,
         } => {
             cmd_daemon(config, dry_run, port, no_tray, open);
-            return;
         }
         other => {
             let api = HidApi::new().unwrap_or_else(|e| {

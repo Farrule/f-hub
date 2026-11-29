@@ -97,7 +97,7 @@ fn pulsar_action_to_func(action: &RemapAction, default_func: u8) -> Result<u8, D
 pub struct PulsarFeinmannF01;
 
 impl PulsarFeinmannF01 {
-    fn find_info<'a>(api: &'a HidApi) -> Option<&'a DeviceInfo> {
+    fn find_info(api: &HidApi) -> Option<&DeviceInfo> {
         api.device_list().find(|d| {
             d.vendor_id() == VID
                 && d.product_id() == PID_DONGLE
@@ -193,7 +193,10 @@ impl DeviceDriver for PulsarFeinmannF01 {
             Ok(chg_resp) => match chg_resp[7] {
                 0x00 => (Some(ChargingState::Discharging), None),
                 0x01 => (Some(ChargingState::Charging), None),
-                0x02 => (Some(ChargingState::FullOrIdle), Some("raw=0x02".to_string())),
+                0x02 => (
+                    Some(ChargingState::FullOrIdle),
+                    Some("raw=0x02".to_string()),
+                ),
                 other => (Some(ChargingState::Unknown(other)), None),
             },
             Err(_) => (None, Some("充電状態取得スキップ".to_string())),
@@ -224,32 +227,32 @@ impl DeviceDriver for PulsarFeinmannF01 {
     fn remap_capabilities(&self) -> Option<RemapCapabilities> {
         Some(RemapCapabilities {
             kind: RemapKind::MouseButtons,
-            layer_count: 6,
+            profile_count: 6,
+            layer_count: 1,
             rows: None,
             cols: None,
             writable: true,
             notice: Some(
-                "レイヤー 0〜5 は Feinmann F01 のオンボードプロファイル 1〜6 に対応します。"
-                    .to_string(),
+                "オンボードプロファイル 1〜6 を切り替えてボタン割当を読み書きします。".to_string(),
             ),
             supported_categories: vec![ActionCategory::Mouse, ActionCategory::Special],
         })
     }
 
-    fn read_remap(&self, api: &HidApi, layer: u8) -> Result<RemapState, DeviceError> {
-        let layer_idx = layer.min(5);
-        let profile = layer_idx + 1;
+    fn read_remap(&self, api: &HidApi, profile: u8, _layer: u8) -> Result<RemapState, DeviceError> {
+        let target_profile = profile.min(5); // 0..=5
+        let hw_profile = target_profile + 1; // 実機パケット用 1..=6
         let dev = Self::open_hid(api)?;
         let mut slots = Vec::with_capacity(PULSAR_BUTTONS.len());
 
         for (slot_id, btn_id, label, def_func) in PULSAR_BUTTONS {
             // 書込 [00, 04, 01, 06, ...] に対応する読出クエリ (bit7=読出フラグ 0x81)
-            let req = [0x00, 0x04, 0x81, 0x06, 0x00, 0x00, profile, *btn_id];
+            let req = [0x00, 0x04, 0x81, 0x06, 0x00, 0x00, hw_profile, *btn_id];
             let action = match Self::query(&dev, &req) {
                 Ok(resp) => {
                     tracing::debug!(
                         slot = slot_id,
-                        profile = profile,
+                        profile = hw_profile,
                         raw = %format!("{:02X?}", &resp[..16]),
                         "Pulsar リマップ読出応答"
                     );
@@ -260,7 +263,7 @@ impl DeviceDriver for PulsarFeinmannF01 {
                 Err(e) => {
                     tracing::warn!(
                         slot = slot_id,
-                        profile = profile,
+                        profile = hw_profile,
                         error = %e,
                         "Pulsar リマップ読出フォールバック"
                     );
@@ -279,7 +282,8 @@ impl DeviceDriver for PulsarFeinmannF01 {
 
         Ok(RemapState {
             device_id: self.id().to_string(),
-            layer: layer_idx,
+            profile: target_profile,
+            layer: 0,
             capabilities: self.remap_capabilities().unwrap(),
             slots,
         })
@@ -288,22 +292,23 @@ impl DeviceDriver for PulsarFeinmannF01 {
     fn write_remap(
         &self,
         api: &HidApi,
-        layer: u8,
+        profile: u8,
+        _layer: u8,
         slot_id: &str,
         action: &RemapAction,
     ) -> Result<(), DeviceError> {
-        let profile = layer.min(5) + 1;
+        let hw_profile = profile.min(5) + 1;
         let (btn_id, def_func) = pulsar_slot_info(slot_id)?;
         let func_code = pulsar_action_to_func(action, def_func)?;
         let dev = Self::open_hid(api)?;
 
         let req = [
-            0x00, 0x04, 0x01, 0x06, 0x00, 0x00, profile, btn_id, 0x01, func_code,
+            0x00, 0x04, 0x01, 0x06, 0x00, 0x00, hw_profile, btn_id, 0x01, func_code,
         ];
         let resp = Self::query(&dev, &req)?;
         tracing::debug!(
             slot = slot_id,
-            profile = profile,
+            profile = hw_profile,
             func = format!("0x{func_code:02X}"),
             raw = %format!("{:02X?}", &resp[..16]),
             "Pulsar リマップ書込応答"

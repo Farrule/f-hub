@@ -23,10 +23,10 @@ fn main() {
         let ico_bytes = generate_fhub_ico();
         fs::write(&generated, &ico_bytes).expect("f-hub.ico の生成に失敗しました");
         // インストーラー等からも再利用できるよう assets/ にも初回出力（失敗しても続行）
-        if let Some(parent) = custom_ico.parent() {
-            if fs::create_dir_all(parent).is_ok() {
-                let _ = fs::write(&custom_ico, &ico_bytes);
-            }
+        if let Some(parent) = custom_ico.parent()
+            && fs::create_dir_all(parent).is_ok()
+        {
+            let _ = fs::write(&custom_ico, &ico_bytes);
         }
         generated
     };
@@ -109,7 +109,7 @@ fn generate_fhub_ico() -> Vec<u8> {
 }
 
 fn render_dib_image(size: usize) -> Vec<u8> {
-    let and_stride = ((size + 31) / 32) * 4;
+    let and_stride = size.div_ceil(32) * 4;
     let xor_size = size * size * 4;
     let and_size = and_stride * size;
     let mut buf = Vec::with_capacity(40 + xor_size + and_size);

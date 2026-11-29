@@ -26,6 +26,7 @@ pub struct MatrixKeyDef {
 }
 
 /// VIA 標準 32B Raw HID パケット送受信（Windows hidapi 向けに 33B 送信 / 64B 受信）
+#[allow(clippy::too_many_arguments)]
 pub fn send_raw_32(dev: &HidDevice, payload: &[u8], timeout_ms: i32) -> Result<Vec<u8>, String> {
     let mut pkt = [0u8; 33];
     pkt[0] = 0x00; // Report ID 0
@@ -55,6 +56,7 @@ pub fn get_protocol_version(dev: &HidDevice) -> Result<u16, String> {
 }
 
 /// `r{row}_c{col}` 形式のスロット ID を `(row, col)` へ分解する
+#[allow(clippy::too_many_arguments)]
 pub fn parse_matrix_slot(slot_id: &str) -> Result<(u8, u8), DeviceError> {
     let rest = slot_id.strip_prefix('r').ok_or_else(|| {
         DeviceError::Communication(format!("不正なマトリクススロット ID です: {slot_id}"))
@@ -72,11 +74,13 @@ pub fn parse_matrix_slot(slot_id: &str) -> Result<(u8, u8), DeviceError> {
 }
 
 /// `(row, col)` から標準スロット ID を生成する
+#[allow(clippy::too_many_arguments)]
 pub fn format_matrix_slot(row: u8, col: u8) -> String {
     format!("r{row}_c{col}")
 }
 
 /// hidapi 応答から先頭 Report ID (0x00) の有無を吸収して 32B ペイロードを取り出す
+#[allow(clippy::too_many_arguments)]
 fn extract_payload(buf: &[u8], expected_cmd: u8) -> Option<[u8; 32]> {
     if buf.is_empty() {
         return None;
@@ -96,6 +100,7 @@ fn extract_payload(buf: &[u8], expected_cmd: u8) -> Option<[u8; 32]> {
 }
 
 /// VIA Raw HID 32B コマンドを 1 往復実行する（最大 3 回リトライ）
+#[allow(clippy::too_many_arguments)]
 pub fn exchange_via(dev: &HidDevice, payload: &[u8]) -> Result<[u8; 32], DeviceError> {
     if payload.is_empty() || payload.len() > 32 {
         return Err(DeviceError::Communication(
@@ -147,18 +152,21 @@ pub fn exchange_via(dev: &HidDevice, payload: &[u8]) -> Result<[u8; 32], DeviceE
 }
 
 /// 実機がサポートするレイヤー数を取得する (0x11)
+#[allow(clippy::too_many_arguments)]
 pub fn get_layer_count(dev: &HidDevice) -> Result<u8, DeviceError> {
     let resp = exchange_via(dev, &[CMD_GET_LAYER_COUNT])?;
     Ok(resp[1].max(1))
 }
 
 /// 単一キーの QMK 16bit キーコードを読み出す (0x04)
+#[allow(clippy::too_many_arguments)]
 pub fn get_keycode(dev: &HidDevice, layer: u8, row: u8, col: u8) -> Result<u16, DeviceError> {
     let resp = exchange_via(dev, &[CMD_GET_KEYCODE, layer, row, col])?;
     Ok(u16::from_be_bytes([resp[4], resp[5]]))
 }
 
 /// 単一キーの QMK 16bit キーコードを書き込む (0x05)
+#[allow(clippy::too_many_arguments)]
 pub fn set_keycode(
     dev: &HidDevice,
     layer: u8,
@@ -180,6 +188,7 @@ pub fn set_keycode(
 }
 
 /// ロータリーエンコーダーのキーコードを読み出す (0x14)
+#[allow(clippy::too_many_arguments)]
 pub fn get_encoder_keycode(
     dev: &HidDevice,
     layer: u8,
@@ -188,12 +197,18 @@ pub fn get_encoder_keycode(
 ) -> Result<u16, DeviceError> {
     let resp = exchange_via(
         dev,
-        &[CMD_GET_ENCODER_VALUE, layer, encoder_id, u8::from(clockwise)],
+        &[
+            CMD_GET_ENCODER_VALUE,
+            layer,
+            encoder_id,
+            u8::from(clockwise),
+        ],
     )?;
     Ok(u16::from_be_bytes([resp[4], resp[5]]))
 }
 
 /// ロータリーエンコーダーのキーコードを書き込む (0x15)
+#[allow(clippy::too_many_arguments)]
 pub fn set_encoder_keycode(
     dev: &HidDevice,
     layer: u8,
@@ -225,6 +240,7 @@ pub fn set_encoder_keycode(
 }
 
 /// 1 レイヤー分の全キーコード (rows * cols) を一括読み出しする (0x12 → 失敗時 0x04)
+#[allow(clippy::too_many_arguments)]
 pub fn read_layer_matrix(
     dev: &HidDevice,
     layer: u8,
@@ -262,7 +278,7 @@ pub fn read_layer_matrix(
 
     if bulk_ok && raw.len() == total_bytes {
         let mut codes = Vec::with_capacity(total_keys);
-        for pair in raw.chunks_exact(2) {
+        for pair in raw.as_chunks::<2>().0 {
             codes.push(u16::from_be_bytes([pair[0], pair[1]]));
         }
         return Ok(codes);
@@ -278,6 +294,7 @@ pub fn read_layer_matrix(
 }
 
 /// VIA 対応デバイス共通の RemapCapabilities を組み立てる
+#[allow(clippy::too_many_arguments)]
 pub fn build_via_capabilities(
     rows: u8,
     cols: u8,
@@ -287,6 +304,7 @@ pub fn build_via_capabilities(
 ) -> RemapCapabilities {
     RemapCapabilities {
         kind: RemapKind::KeyMatrix,
+        profile_count: 1,
         layer_count,
         rows: Some(rows),
         cols: Some(cols),
@@ -303,6 +321,7 @@ pub fn build_via_capabilities(
 }
 
 /// 読み出した QMK マトリクスから RemapState を組み立てる
+#[allow(clippy::too_many_arguments)]
 pub fn build_via_remap_state(
     device_id: &str,
     layer: u8,
@@ -329,6 +348,7 @@ pub fn build_via_remap_state(
 
     RemapState {
         device_id: device_id.to_string(),
+        profile: 0,
         layer,
         capabilities: build_via_capabilities(rows, cols, layer_count, true, notice),
         slots,
@@ -336,6 +356,7 @@ pub fn build_via_remap_state(
 }
 
 /// RemapAction を QMK キーコードへ変換し、指定マトリクススロットへ書き込む
+#[allow(clippy::too_many_arguments)]
 pub fn write_via_slot(
     dev: &HidDevice,
     layer: u8,

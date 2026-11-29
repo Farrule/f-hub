@@ -10,13 +10,12 @@ use crate::remap::types::{
     ActionCategory, RemapAction, RemapCapabilities, RemapKind, RemapSlot, RemapState,
 };
 use hidapi::{DeviceInfo, HidApi, HidDevice};
+use std::thread;
+use std::time::Duration;
 
 const VID: u16 = 0x388d;
 const PID_WIRED: u16 = 0x0024;
 const PID_24G: u16 = 0x0025;
-
-/// 1 回の 0x05 0x38 読出コマンドで返るデータ長 (64B - ヘッダ8B = 56B)
-const HYZEN_READ_CHUNK: usize = 0x38;
 
 /// `hyzen_AABBCC` 形式のスロット ID を 3 バイト位置座標へ変換する
 fn parse_hyzen_slot(slot_id: &str) -> Result<[u8; 3], DeviceError> {
@@ -58,7 +57,7 @@ fn hyzen_bytes_to_action(kind: u8, mod_mask: u8, hid: u8) -> RemapAction {
 /// RemapAction -> Hyzen の 3 バイトアクション [kind, mod_mask, hid]
 fn hyzen_action_to_bytes(action: &RemapAction) -> Result<[u8; 3], DeviceError> {
     match action {
-        RemapAction::Disabled => Ok([0x20, 0x00, 0x00]),
+        RemapAction::Default | RemapAction::Disabled => Ok([0x20, 0x00, 0x00]),
         RemapAction::Key { key, modifiers } => {
             let hid = key_name_to_hid(key)
                 .ok_or_else(|| DeviceError::Communication(format!("未対応のキー名です: {key}")))?;
@@ -98,11 +97,10 @@ impl LofreeHyzen {
                 .contains("col04")
     }
 
-    fn find_info<'a>(api: &'a HidApi) -> Option<(&'a DeviceInfo, ConnectionMode)> {
-        if let Some(wired) = api
-            .device_list()
-            .find(|d| d.vendor_id() == VID && d.product_id() == PID_WIRED && Self::is_control_col(d))
-        {
+    fn find_info(api: &HidApi) -> Option<(&DeviceInfo, ConnectionMode)> {
+        if let Some(wired) = api.device_list().find(|d| {
+            d.vendor_id() == VID && d.product_id() == PID_WIRED && Self::is_control_col(d)
+        }) {
             return Some((wired, ConnectionMode::Wired));
         }
 
@@ -147,7 +145,7 @@ impl DeviceDriver for LofreeHyzen {
         Capabilities {
             battery: true,
             profile: true,
-            profile_slots: Some((0, 6)),
+            profile_slots: Some((1, 7)),
             remap: true,
             wired_only_control: false,
         }
@@ -203,18 +201,19 @@ impl DeviceDriver for LofreeHyzen {
     }
 
     fn switch_profile(&self, api: &HidApi, slot: u8) -> Result<ProfileResult, DeviceError> {
-        if slot > 6 {
+        if !(1..=7).contains(&slot) {
             return Err(DeviceError::Communication(
-                "Lofree Hyzen のプロファイル番号は 0〜6 を指定してください".to_string(),
+                "Lofree Hyzen のプロファイル番号は 1〜7 を指定してください".to_string(),
             ));
         }
+        let hw_slot = slot - 1; // 実機プロトコル用 0..=6
         let (info, _) = Self::find_info(api).ok_or(DeviceError::Disconnected)?;
         let dev = info
             .open_device(api)
             .map_err(|e| DeviceError::Communication(format!("オープン失敗: {e}")))?;
 
         Self::send_step(&dev, &[0x00, 0x00, 0x01])?;
-        let res = Self::send_step(&dev, &[0x00, 0x00, 0x06, 0x01, 0x00, 0x00, 0x00, slot]);
+        let res = Self::send_step(&dev, &[0x00, 0x00, 0x06, 0x01, 0x00, 0x00, 0x00, hw_slot]);
         let _ = Self::send_step(&dev, &[0x00, 0x00, 0x02]);
 
         let resp = res?;
@@ -227,23 +226,28 @@ impl DeviceDriver for LofreeHyzen {
     fn remap_capabilities(&self) -> Option<RemapCapabilities> {
         Some(RemapCapabilities {
             kind: RemapKind::KeyMatrix,
-            layer_count: 7,
+            profile_count: 7, // 設定 #01〜#07
+            layer_count: 1,
             rows: None,
             cols: None,
             writable: true,
             notice: Some(
-                "Lofree Hyzen 独自プロトコル (0x05 0x38 読出 / 0x09 0x03 書込) で読み書きします。"
+                "Lofree Hyzen 独自プロトコル (0x08 読出 / 0x09 書込) で読み書きします。"
                     .to_string(),
             ),
             supported_categories: vec![ActionCategory::Key, ActionCategory::Shortcut],
         })
     }
 
-    fn read_remap(&self, api: &HidApi, layer: u8) -> Result<RemapState, DeviceError> {
-        const CHUNK_LEN: u8 = 0x36; // 54B = 18キー (3B単位で綺麗に区切れる)
-        const CHUNK_COUNT: u32 = 7; // 18 * 7 = 126スロット分
+    fn read_remap(&self, api: &HidApi, profile: u8, _layer: u8) -> Result<RemapState, DeviceError> {
+        const CHUNK_LEN: u8 = 0x36;
+        const CHUNK_COUNT: u32 = 7;
 
-        let target_layer = layer.min(6);
+        let target_profile = profile.min(6);
+        // 独立トランザクション (0x01 -> 0x06 -> 0x02) で確実に切り替えてから少し待つ
+        self.switch_profile(api, target_profile + 1)?;
+        thread::sleep(Duration::from_millis(100));
+
         let (info, mode) = Self::find_info(api).ok_or(DeviceError::Disconnected)?;
         let dev = info
             .open_device(api)
@@ -261,6 +265,12 @@ impl DeviceDriver for LofreeHyzen {
                 }
             }
 
+            // 既存の switch_profile と同じ 0x06 形式で対象プロファイルへ切替
+            // Self::send_step(
+            //     &dev,
+            //     &[0x00, 0x00, 0x06, 0x01, 0x00, 0x00, 0x00, target_profile],
+            // )?;
+
             let mut slots = Vec::new();
             for chunk_idx in 0..CHUNK_COUNT {
                 let base_addr = chunk_idx * (CHUNK_LEN as u32);
@@ -268,8 +278,7 @@ impl DeviceDriver for LofreeHyzen {
                 let resp = Self::send_step(&dev, &[0x00, 0x00, 0x08, CHUNK_LEN, a0, a1, a2])?;
                 let data = &resp[8..8 + (CHUNK_LEN as usize)];
 
-                for (i, entry) in data.chunks_exact(3).enumerate() {
-                    // 空きスロット (00 00 00 / FF FF FF) はスキップ
+                for (i, &entry) in data.as_chunks::<3>().0.iter().enumerate() {
                     if entry == [0x00, 0x00, 0x00] || entry == [0xFF, 0xFF, 0xFF] {
                         continue;
                     }
@@ -290,7 +299,8 @@ impl DeviceDriver for LofreeHyzen {
 
             Ok(RemapState {
                 device_id: self.id().to_string(),
-                layer: target_layer,
+                profile: target_profile,
+                layer: 0,
                 capabilities: self.remap_capabilities().unwrap(),
                 slots,
             })
@@ -303,26 +313,46 @@ impl DeviceDriver for LofreeHyzen {
     fn write_remap(
         &self,
         api: &HidApi,
+        profile: u8,
         _layer: u8,
         slot_id: &str,
         action: &RemapAction,
     ) -> Result<(), DeviceError> {
+        let target_profile = profile.min(6);
         let [p0, p1, p2] = parse_hyzen_slot(slot_id)?;
         let [kind, mod_mask, hid] = hyzen_action_to_bytes(action)?;
-        let (info, _) = Self::find_info(api).ok_or(DeviceError::Disconnected)?;
+        let (info, mode) = Self::find_info(api).ok_or(DeviceError::Disconnected)?;
         let dev = info
             .open_device(api)
             .map_err(|e| DeviceError::Communication(format!("オープン失敗: {e}")))?;
 
         Self::send_step(&dev, &[0x00, 0x00, 0x01])?;
-        let res = Self::send_step(
-            &dev,
-            &[0x00, 0x00, 0x09, 0x03, p0, p1, p2, kind, mod_mask, hid],
-        );
+
+        let res = (|| {
+            if mode == ConnectionMode::Wireless24G {
+                let online = Self::send_step(&dev, &[0x00, 0x00, 0xaa])?;
+                if online[8] == 0x00 {
+                    return Err(DeviceError::Communication(
+                        "オフライン/スリープ中".to_string(),
+                    ));
+                }
+            }
+
+            Self::send_step(
+                &dev,
+                &[0x00, 0x00, 0x06, 0x01, 0x00, 0x00, 0x00, target_profile],
+            )?;
+            Self::send_step(
+                &dev,
+                &[0x00, 0x00, 0x09, 0x03, p0, p1, p2, kind, mod_mask, hid],
+            )
+        })();
+
         let _ = Self::send_step(&dev, &[0x00, 0x00, 0x02]);
 
         let resp = res?;
         tracing::debug!(
+            profile = target_profile,
             slot = slot_id,
             raw = %format!("{:02X?}", &resp[..16]),
             "Hyzen リマップ書込応答"
@@ -337,7 +367,10 @@ mod tests {
 
     #[test]
     fn hyzen_slot_and_action_roundtrip() {
-        assert_eq!(parse_hyzen_slot("hyzen_000102").unwrap(), [0x00, 0x01, 0x02]);
+        assert_eq!(
+            parse_hyzen_slot("hyzen_000102").unwrap(),
+            [0x00, 0x01, 0x02]
+        );
         assert!(parse_hyzen_slot("r0_c0").is_err());
 
         let act = RemapAction::Key {

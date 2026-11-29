@@ -77,10 +77,10 @@ fn main() {
             }
             continue;
         }
-        if let Some(val) = s.strip_prefix("--port=") {
-            if let Ok(p) = val.parse::<u16>() {
-                port = p;
-            }
+        if let Some(val) = s.strip_prefix("--port=")
+            && let Ok(p) = val.parse::<u16>()
+        {
+            port = p;
         }
         pass_args.push(arg);
     }
@@ -117,11 +117,10 @@ fn main() {
             .write(true)
             .truncate(true)
             .open(&log_path)
+            && let Ok(err_file) = out_file.try_clone()
         {
-            if let Ok(err_file) = out_file.try_clone() {
-                cmd.stdout(Stdio::from(out_file));
-                cmd.stderr(Stdio::from(err_file));
-            }
+            cmd.stdout(Stdio::from(out_file));
+            cmd.stderr(Stdio::from(err_file));
         }
     } else {
         cmd.stdout(Stdio::null());

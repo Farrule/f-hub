@@ -8,4 +8,4 @@ dist/
 .DS_Store
 Thumbs.db
 *.log
-src-backend\config.toml
+dist-installer/

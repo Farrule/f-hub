@@ -57,7 +57,10 @@ impl BatteryMonitor {
         });
 
         let percent = info.percent?;
-        let recovery_threshold = self.threshold.saturating_add(HYSTERESIS_RECOVERY_MARGIN).min(100);
+        let recovery_threshold = self
+            .threshold
+            .saturating_add(HYSTERESIS_RECOVERY_MARGIN)
+            .min(100);
 
         if is_charging || percent >= recovery_threshold {
             if state.notified {
@@ -100,7 +103,9 @@ impl BatteryMonitor {
 
     /// 指定デバイスの直近バッテリーキャッシュを取得する
     pub fn get(&self, device_id: &str) -> Option<&CachedBattery> {
-        self.states.get(device_id).and_then(|s| s.last_known.as_ref())
+        self.states
+            .get(device_id)
+            .and_then(|s| s.last_known.as_ref())
     }
 }
 
@@ -255,31 +260,67 @@ mod tests {
         let mut mon = BatteryMonitor::new(20);
 
         // 21% は通知しない
-        assert!(mon
-            .record_success("m6-8k", "Keychron M6 8K", ConnectionMode::Wireless24G, &sample_info(21))
-            .is_none());
+        assert!(
+            mon.record_success(
+                "m6-8k",
+                "Keychron M6 8K",
+                ConnectionMode::Wireless24G,
+                &sample_info(21)
+            )
+            .is_none()
+        );
 
         // 20% 到達で初回通知
-        assert!(mon
-            .record_success("m6-8k", "Keychron M6 8K", ConnectionMode::Wireless24G, &sample_info(20))
-            .is_some());
+        assert!(
+            mon.record_success(
+                "m6-8k",
+                "Keychron M6 8K",
+                ConnectionMode::Wireless24G,
+                &sample_info(20)
+            )
+            .is_some()
+        );
 
         // 18%・24% では再通知しない（ヒステリシス範囲内）
-        assert!(mon
-            .record_success("m6-8k", "Keychron M6 8K", ConnectionMode::Wireless24G, &sample_info(18))
-            .is_none());
-        assert!(mon
-            .record_success("m6-8k", "Keychron M6 8K", ConnectionMode::Wireless24G, &sample_info(24))
-            .is_none());
+        assert!(
+            mon.record_success(
+                "m6-8k",
+                "Keychron M6 8K",
+                ConnectionMode::Wireless24G,
+                &sample_info(18)
+            )
+            .is_none()
+        );
+        assert!(
+            mon.record_success(
+                "m6-8k",
+                "Keychron M6 8K",
+                ConnectionMode::Wireless24G,
+                &sample_info(24)
+            )
+            .is_none()
+        );
 
         // 25% (閾値+5%) でリセット
-        assert!(mon
-            .record_success("m6-8k", "Keychron M6 8K", ConnectionMode::Wireless24G, &sample_info(25))
-            .is_none());
+        assert!(
+            mon.record_success(
+                "m6-8k",
+                "Keychron M6 8K",
+                ConnectionMode::Wireless24G,
+                &sample_info(25)
+            )
+            .is_none()
+        );
 
         // 再び 20% へ下がったら再通知
-        assert!(mon
-            .record_success("m6-8k", "Keychron M6 8K", ConnectionMode::Wireless24G, &sample_info(20))
-            .is_some());
+        assert!(
+            mon.record_success(
+                "m6-8k",
+                "Keychron M6 8K",
+                ConnectionMode::Wireless24G,
+                &sample_info(20)
+            )
+            .is_some()
+        );
     }
 }

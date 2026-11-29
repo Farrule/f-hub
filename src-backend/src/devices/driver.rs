@@ -31,7 +31,12 @@ pub trait DeviceDriver: Send + Sync {
     }
 
     /// 指定レイヤーの現在リマップ状態を読み出す
-    fn read_remap(&self, _api: &hidapi::HidApi, _layer: u8,) -> Result<crate::remap::RemapState, DeviceError> {
+    fn read_remap(
+        &self,
+        _api: &hidapi::HidApi,
+        _profile: u8,
+        _layer: u8,
+    ) -> Result<crate::remap::RemapState, DeviceError> {
         Err(DeviceError::Unsupported)
     }
 
@@ -39,6 +44,7 @@ pub trait DeviceDriver: Send + Sync {
     fn write_remap(
         &self,
         _api: &hidapi::HidApi,
+        _profile: u8,
         _layer: u8,
         _slot_id: &str,
         _action: &crate::remap::RemapAction,

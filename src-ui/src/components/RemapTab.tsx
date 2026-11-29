@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   fetchRemapState,
+  resetRemap,
   updateRemapSlot,
   type RemapAction,
   type RemapSlot,
@@ -8,16 +9,30 @@ import {
 } from "../api/remap";
 import { ActionEditor } from "./ActionEditor";
 
-const DEFAULT_DEVICES = [
+const DEFAULT_DEVICES: DeviceOption[] = [
   { id: "m6-8k", name: "Keychron M6 8K" },
-  { id: "pulsar-f01", name: "Pulsar Feinmann F01" },
+  { id: "pulsar", name: "Pulsar Feinmann F01" },
   { id: "luminkey", name: "LUMINKEY NOVA KINE" },
   { id: "nape-pro", name: "Keychron Nape Pro" },
   { id: "hyzen", name: "Lofree Hyzen" },
 ];
 
+interface DeviceOption {
+  id: string;
+  name: string;
+  activeSlot?: number | null; // 1-indexed (ダッシュボードの active_slot)
+}
+
 interface Props {
-  devices?: { id: string; name: string }[];
+  devices?: DeviceOption[];
+}
+
+function resolveInitialProfile(
+  devices: DeviceOption[],
+  targetId: string,
+): number {
+  const slot = devices.find((d) => d.id === targetId)?.activeSlot;
+  return slot && slot >= 1 ? slot - 1 : 0;
 }
 
 function formatAction(action: RemapAction): string {
@@ -42,8 +57,11 @@ function formatAction(action: RemapAction): string {
 }
 
 export function RemapTab({ devices = DEFAULT_DEVICES }: Props) {
-  const [deviceId, setDeviceId] = useState(devices[0]?.id ?? "luminkey");
-  const [profile, setProfile] = useState(0); // 0-indexed (表示は Profile 1〜)
+  const initialDeviceId = devices[0]?.id ?? "luminkey";
+  const [deviceId, setDeviceId] = useState(initialDeviceId);
+  const [profile, setProfile] = useState(() =>
+    resolveInitialProfile(devices, initialDeviceId),
+  );
   const [layer, setLayer] = useState(0);
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -54,17 +72,13 @@ export function RemapTab({ devices = DEFAULT_DEVICES }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // マウス系はプロファイル切替をバックエンドの layer パラメータへマッピング
-  const isMouseProfileMode = state?.capabilities.kind === "mouse_buttons";
-  const activeApiLayer = isMouseProfileMode ? profile : layer;
-
   const requestKey = `${deviceId}:${profile}:${layer}:${reloadTick}`;
   const loading = fetchedKey !== requestKey;
 
   useEffect(() => {
     let cancelled = false;
 
-    fetchRemapState(deviceId, activeApiLayer)
+    fetchRemapState(deviceId, profile, layer)
       .then((data) => {
         if (cancelled) return;
         setState(data);
@@ -86,11 +100,11 @@ export function RemapTab({ devices = DEFAULT_DEVICES }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [deviceId, activeApiLayer, requestKey]);
+  }, [deviceId, profile, layer, requestKey]);
 
   const handleDeviceChange = (nextId: string) => {
     setDeviceId(nextId);
-    setProfile(0);
+    setProfile(resolveInitialProfile(devices, nextId));
     setLayer(0);
     setSelectedSlotId(null);
     setFilter("");
@@ -101,7 +115,8 @@ export function RemapTab({ devices = DEFAULT_DEVICES }: Props) {
     setError(null);
     try {
       const updated = await updateRemapSlot(deviceId, {
-        layer: activeApiLayer,
+        profile,
+        layer,
         slot_id: slotId,
         action,
       });
@@ -111,6 +126,77 @@ export function RemapTab({ devices = DEFAULT_DEVICES }: Props) {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleResetSlot = async (slotId: string) => {
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await resetRemap(deviceId, {
+        profile,
+        layer,
+        slot_id: slotId,
+      });
+      setState(updated);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "初期化エラー");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleResetAll = async () => {
+    if (!state) return;
+    const targetLabel =
+      state.capabilities.layer_count > 1
+        ? `Profile ${profile + 1} / Layer ${layer}`
+        : `Profile ${profile + 1}`;
+    if (
+      !window.confirm(
+        `${targetLabel} の全スロット（${state.slots.length} 件）を初期値へ戻しますか？`,
+      )
+    ) {
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await resetRemap(deviceId, {
+        profile,
+        layer,
+        slot_id: null,
+      });
+      setState(updated);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "初期化エラー");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleProfileChange = async (nextProfile: number) => {
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/devices/${encodeURIComponent(deviceId)}/profile`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ slot: nextProfile + 1, lock_auto: true }),
+        },
+      );
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(
+          err.errors?.[0] ?? `プロファイル切替失敗 (${res.status})`,
+        );
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "プロファイル切替エラー");
+      return;
+    }
+    setProfile(nextProfile);
   };
 
   const filteredSlots = useMemo(() => {
@@ -158,22 +244,23 @@ export function RemapTab({ devices = DEFAULT_DEVICES }: Props) {
         </button>
       </div>
 
-      {/* レイヤー切替 & 検索 */}
+      {/* プロファイル行・レイヤー行 & 検索 */}
       {state && (
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="space-y-2">
             {/* プロファイル行 */}
             <div className="flex items-center gap-1.5">
               <span className="w-14 text-xs text-slate-400">Profile:</span>
-              {isMouseProfileMode ? (
+              {state.capabilities.profile_count > 1 ? (
                 Array.from(
-                  { length: state.capabilities.layer_count },
+                  { length: state.capabilities.profile_count },
                   (_, i) => (
                     <button
                       key={i}
                       type="button"
-                      onClick={() => setProfile(i)}
-                      className={`h-7 min-w-7 rounded-md px-2 text-xs font-semibold transition ${
+                      disabled={loading}
+                      onClick={() => handleProfileChange(i)}
+                      className={`h-7 min-w-7 rounded-md px-2 text-xs font-semibold transition disabled:opacity-50 ${
                         profile === i
                           ? "bg-indigo-600 text-white"
                           : "bg-slate-800 text-slate-300 hover:bg-slate-700"
@@ -190,8 +277,8 @@ export function RemapTab({ devices = DEFAULT_DEVICES }: Props) {
               )}
             </div>
 
-            {/* レイヤー行（キーボード系かつ複数レイヤー対応時のみ表示） */}
-            {!isMouseProfileMode && state.capabilities.layer_count > 1 && (
+            {/* レイヤー行（複数レイヤー対応時のみ表示） */}
+            {state.capabilities.layer_count > 1 && (
               <div className="flex items-center gap-1.5">
                 <span className="w-14 text-xs text-slate-400">Layer:</span>
                 {Array.from(
@@ -200,8 +287,9 @@ export function RemapTab({ devices = DEFAULT_DEVICES }: Props) {
                     <button
                       key={i}
                       type="button"
+                      disabled={loading}
                       onClick={() => setLayer(i)}
-                      className={`h-7 w-7 rounded-md text-xs font-semibold transition ${
+                      className={`h-7 w-7 rounded-md text-xs font-semibold transition disabled:opacity-50 ${
                         layer === i
                           ? "bg-indigo-600 text-white"
                           : "bg-slate-800 text-slate-300 hover:bg-slate-700"
@@ -215,15 +303,25 @@ export function RemapTab({ devices = DEFAULT_DEVICES }: Props) {
             )}
           </div>
 
-          {state.slots.length > 12 && (
-            <input
-              type="text"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="キー名・スロットIDで絞り込み..."
-              className="w-56 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-            />
-          )}
+          <div className="flex items-center gap-2">
+            {state.slots.length > 12 && (
+              <input
+                type="text"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="キー名・スロットIDで絞り込み..."
+                className="w-56 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+            )}
+            <button
+              type="button"
+              disabled={!state.capabilities.writable || saving || loading}
+              onClick={handleResetAll}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-rose-500/50 hover:text-rose-300 disabled:opacity-40 disabled:cursor-not-allowed transition"
+            >
+              すべて初期化
+            </button>
+          </div>
         </div>
       )}
 
@@ -282,13 +380,14 @@ export function RemapTab({ devices = DEFAULT_DEVICES }: Props) {
             <ActionEditor
               key={
                 selectedSlot
-                  ? `${deviceId}-${layer}-${selectedSlot.slot_id}-${JSON.stringify(selectedSlot.action)}`
+                  ? `${deviceId}-${profile}-${layer}-${selectedSlot.slot_id}-${JSON.stringify(selectedSlot.action)}`
                   : "none"
               }
               slot={selectedSlot}
               capabilities={state.capabilities}
               saving={saving}
               onSave={handleSave}
+              onReset={handleResetSlot}
             />
           </div>
         </div>

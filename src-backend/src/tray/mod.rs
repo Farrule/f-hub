@@ -1,3 +1,4 @@
+#![allow(clippy::missing_const_for_thread_local)]
 pub mod launcher;
 
 use crate::daemon::state::DaemonHandle;
@@ -10,6 +11,7 @@ pub struct SystemTray {
 
 impl SystemTray {
     /// システムトレイアイコンを専用スレッドで起動する
+    #[allow(clippy::missing_const_for_thread_local)]
     pub fn start(
         ui_url: String,
         daemon: DaemonHandle,
@@ -19,6 +21,7 @@ impl SystemTray {
     }
 
     /// トレイアイコンを確実に削除してスレッドを終了する
+    #[allow(clippy::missing_const_for_thread_local)]
     pub fn stop(mut self) {
         #[cfg(target_os = "windows")]
         unsafe {
@@ -37,8 +40,8 @@ impl SystemTray {
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use super::launcher::focus_or_open_ui_window;
     use super::SystemTray;
+    use super::launcher::focus_or_open_ui_window;
     use crate::daemon::state::DaemonHandle;
     use std::cell::RefCell;
     use std::ptr;
@@ -47,15 +50,15 @@ mod platform {
     use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::Shell::{
-        Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+        NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreateIcon, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon,
-        DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, LoadIconW,
-        PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
-        SetForegroundWindow, TrackPopupMenu, TranslateMessage, HICON, IDI_APPLICATION, MF_CHECKED,
-        MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, TPM_BOTTOMALIGN, TPM_RETURNCMD,
-        TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONUP, WM_NULL,
+        DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, HICON,
+        IDI_APPLICATION, LoadIconW, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED,
+        MSG, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
+        SetForegroundWindow, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+        TranslateMessage, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONUP, WM_NULL,
         WM_RBUTTONUP, WNDCLASSEXW,
     };
 
@@ -81,28 +84,23 @@ mod platform {
         static TRAY_CTX: RefCell<Option<TrayContext>> = const { RefCell::new(None) };
     }
 
+    #[allow(clippy::missing_const_for_thread_local)]
     fn to_wide_null(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
     /// 16x16 の簡易 F/HUB バッジアイコンを生成する（失敗時はシステム標準アイコンへフォールバック）
+    #[allow(clippy::missing_const_for_thread_local)]
     unsafe fn create_fhub_icon(hinstance: HINSTANCE) -> (HICON, bool) {
         const SIZE: usize = 16;
         // "F" グリフ（7x9）を中央配置
         const F_GLYPH: [&str; 9] = [
-            "#######",
-            "#######",
-            "##.....",
-            "##.....",
-            "######.",
-            "######.",
-            "##.....",
-            "##.....",
+            "#######", "#######", "##.....", "##.....", "######.", "######.", "##.....", "##.....",
             "##.....",
         ];
 
         let mut xor_bgra = vec![0u8; SIZE * SIZE * 4];
-        let mut and_mask = vec![0u8; SIZE * (SIZE / 8)];
+        let mut and_mask = [0u8; SIZE * (SIZE / 8)];
 
         for y in 0..SIZE {
             for x in 0..SIZE {
@@ -155,6 +153,7 @@ mod platform {
         }
     }
 
+    #[allow(clippy::missing_const_for_thread_local)]
     fn build_nid(hwnd: HWND, hicon: HICON) -> NOTIFYICONDATAW {
         let mut nid: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
         nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
@@ -170,12 +169,13 @@ mod platform {
         nid
     }
 
+    #[allow(clippy::missing_const_for_thread_local)]
     fn open_ui_debounced(ctx: &mut TrayContext) {
         let now = Instant::now();
-        if let Some(prev) = ctx.last_open {
-            if now.duration_since(prev) < Duration::from_millis(600) {
-                return;
-            }
+        if let Some(prev) = ctx.last_open
+            && now.duration_since(prev) < Duration::from_millis(600)
+        {
+            return;
         }
         ctx.last_open = Some(now);
         if let Err(e) = focus_or_open_ui_window(&ctx.ui_url) {
@@ -183,10 +183,10 @@ mod platform {
         }
     }
 
+    #[allow(clippy::missing_const_for_thread_local)]
     fn show_context_menu(hwnd: HWND) {
-        let snapshot = TRAY_CTX.with(|cell| {
-            cell.borrow().as_ref().map(|ctx| ctx.daemon.snapshot())
-        });
+        let snapshot =
+            TRAY_CTX.with(|cell| cell.borrow().as_ref().map(|ctx| ctx.daemon.snapshot()));
         let Some(snapshot) = snapshot else {
             return;
         };
@@ -289,6 +289,7 @@ mod platform {
         }
     }
 
+    #[allow(clippy::missing_const_for_thread_local)]
     unsafe extern "system" fn tray_wnd_proc(
         hwnd: HWND,
         msg: u32,
@@ -361,6 +362,7 @@ mod platform {
     }
 
     impl SystemTray {
+        #[allow(clippy::missing_const_for_thread_local)]
         pub(super) fn start_platform(
             ui_url: String,
             daemon: DaemonHandle,
@@ -403,7 +405,8 @@ mod platform {
                     };
 
                     if hwnd.is_null() {
-                        let _ = ready_tx.send(Err("トレイ用ウィンドウの作成に失敗しました".to_string()));
+                        let _ = ready_tx
+                            .send(Err("トレイ用ウィンドウの作成に失敗しました".to_string()));
                         return;
                     }
 
@@ -427,7 +430,9 @@ mod platform {
                     let nid = build_nid(hwnd, hicon);
                     let added = unsafe { Shell_NotifyIconW(NIM_ADD, &nid) };
                     if added == 0 {
-                        let _ = ready_tx.send(Err("システムトレイへのアイコン登録に失敗しました".to_string()));
+                        let _ = ready_tx.send(Err(
+                            "システムトレイへのアイコン登録に失敗しました".to_string()
+                        ));
                         unsafe {
                             DestroyWindow(hwnd);
                         }
@@ -469,7 +474,9 @@ mod platform {
             _daemon: DaemonHandle,
             _rt: tokio::runtime::Handle,
         ) -> Result<Self, String> {
-            tracing::warn!("この OS のシステムトレイ常駐は未実装です（--no-tray 相当で動作します）");
+            tracing::warn!(
+                "この OS のシステムトレイ常駐は未実装です（--no-tray 相当で動作します）"
+            );
             Ok(Self { handle: None })
         }
     }

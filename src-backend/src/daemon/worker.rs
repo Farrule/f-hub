@@ -18,16 +18,19 @@ pub enum WorkerCommand {
         reply: oneshot::Sender<Result<(ConnectionMode, BatteryInfo), String>>,
     },
     ReadRemap {
+        profile: u8,
         layer: u8,
         reply: oneshot::Sender<Result<RemapState, String>>,
     },
     WriteRemap {
+        profile: u8,
         layer: u8,
         slot_id: String,
         action: RemapAction,
         reply: oneshot::Sender<Result<RemapState, String>>,
     },
     ResetRemap {
+        profile: u8,
         layer: u8,
         slot_id: Option<String>,
         reply: oneshot::Sender<Result<RemapState, String>>,
@@ -43,6 +46,7 @@ pub struct DeviceWorkerPool {
 
 impl DeviceWorkerPool {
     /// 登録済み全デバイス分の直列ワーカーを起動する
+    #[allow(clippy::type_complexity)]
     pub fn spawn_all() -> Self {
         let mut workers = HashMap::new();
         let mut battery_targets = Vec::new();
@@ -122,17 +126,24 @@ impl DeviceWorkerPool {
                                     .map_err(|e| e.to_string());
                                 let _ = reply.send(res);
                             }
-                            WorkerCommand::ReadRemap { layer, reply } => {
+                            WorkerCommand::ReadRemap {
+                                profile,
+                                layer,
+                                reply,
+                            } => {
                                 let presence = drv.probe(&api);
                                 if presence.mode == ConnectionMode::Disconnected {
                                     let _ = reply.send(Err("未接続（または電源オフ）".to_string()));
                                     continue;
                                 }
 
-                                let res = drv.read_remap(&api, layer).map_err(|e| e.to_string());
+                                let res = drv
+                                    .read_remap(&api, profile, layer)
+                                    .map_err(|e| e.to_string());
                                 let _ = reply.send(res);
                             }
                             WorkerCommand::WriteRemap {
+                                profile,
                                 layer,
                                 slot_id,
                                 action,
@@ -145,12 +156,13 @@ impl DeviceWorkerPool {
                                 }
 
                                 let res = drv
-                                    .write_remap(&api, layer, &slot_id, &action)
-                                    .and_then(|_| drv.read_remap(&api, layer))
+                                    .write_remap(&api, profile, layer, &slot_id, &action)
+                                    .and_then(|_| drv.read_remap(&api, profile, layer))
                                     .map_err(|e| e.to_string());
                                 let _ = reply.send(res);
                             }
                             WorkerCommand::ResetRemap {
+                                profile,
                                 layer,
                                 slot_id,
                                 reply,
@@ -163,21 +175,28 @@ impl DeviceWorkerPool {
 
                                 let res = match slot_id {
                                     Some(id) => drv
-                                        .write_remap(&api, layer, &id, &RemapAction::Default)
-                                        .and_then(|_| drv.read_remap(&api, layer))
+                                        .write_remap(
+                                            &api,
+                                            profile,
+                                            layer,
+                                            &id,
+                                            &RemapAction::Default,
+                                        )
+                                        .and_then(|_| drv.read_remap(&api, profile, layer))
                                         .map_err(|e| e.to_string()),
                                     None => drv
-                                        .read_remap(&api, layer)
+                                        .read_remap(&api, profile, layer)
                                         .and_then(|state| {
                                             for slot in &state.slots {
                                                 drv.write_remap(
                                                     &api,
+                                                    profile,
                                                     layer,
                                                     &slot.slot_id,
                                                     &RemapAction::Default,
                                                 )?;
                                             }
-                                            drv.read_remap(&api, layer)
+                                            drv.read_remap(&api, profile, layer)
                                         })
                                         .map_err(|e| e.to_string()),
                                 };
@@ -203,16 +222,19 @@ impl DeviceWorkerPool {
     }
 
     /// バッテリー監視対象デバイス (id, name) の一覧を返す
+    #[allow(clippy::type_complexity)]
     pub fn battery_targets(&self) -> &[(&'static str, &'static str)] {
         &self.battery_targets
     }
 
     /// バッテリー非対応で接続確認のみ行うデバイス (id, name) の一覧を返す
+    #[allow(clippy::type_complexity)]
     pub fn probe_only_targets(&self) -> &[(&'static str, &'static str)] {
         &self.probe_only_targets
     }
 
     /// 指定デバイスの接続状態のみ確認する
+    #[allow(clippy::type_complexity)]
     pub fn probe(&self, device_id: &str) -> Result<oneshot::Receiver<ConnectionMode>, String> {
         let tx = self
             .workers
@@ -227,6 +249,7 @@ impl DeviceWorkerPool {
     }
 
     /// 指定デバイスのワーカーキューへプロファイル切替コマンドを投入する
+    #[allow(clippy::type_complexity)]
     pub fn switch_profile(
         &self,
         device_id: &str,
@@ -248,6 +271,7 @@ impl DeviceWorkerPool {
     }
 
     /// 指定デバイスのワーカーキューへバッテリー取得コマンドを投入する
+    #[allow(clippy::type_complexity)]
     pub fn read_battery(
         &self,
         device_id: &str,
@@ -265,9 +289,11 @@ impl DeviceWorkerPool {
     }
 
     /// 指定デバイスのワーカーキューへリマップ読み出しコマンドを投入する
+    #[allow(clippy::type_complexity)]
     pub fn read_remap(
         &self,
         device_id: &str,
+        profile: u8,
         layer: u8,
     ) -> Result<oneshot::Receiver<Result<RemapState, String>>, String> {
         let tx = self
@@ -277,6 +303,7 @@ impl DeviceWorkerPool {
 
         let (reply_tx, reply_rx) = oneshot::channel();
         tx.send(WorkerCommand::ReadRemap {
+            profile,
             layer,
             reply: reply_tx,
         })
@@ -286,9 +313,11 @@ impl DeviceWorkerPool {
     }
 
     /// 指定デバイスのワーカーキューへリマップ書き込みコマンドを投入する
+    #[allow(clippy::type_complexity)]
     pub fn write_remap(
         &self,
         device_id: &str,
+        profile: u8,
         layer: u8,
         slot_id: &str,
         action: &RemapAction,
@@ -300,6 +329,7 @@ impl DeviceWorkerPool {
 
         let (reply_tx, reply_rx) = oneshot::channel();
         tx.send(WorkerCommand::WriteRemap {
+            profile,
             layer,
             slot_id: slot_id.to_string(),
             action: action.clone(),
@@ -311,9 +341,11 @@ impl DeviceWorkerPool {
     }
 
     /// 指定デバイスのワーカーキューへリマップ初期化コマンドを投入する
+    #[allow(clippy::type_complexity)]
     pub fn reset_remap(
         &self,
         device_id: &str,
+        profile: u8,
         layer: u8,
         slot_id: Option<&str>,
     ) -> Result<oneshot::Receiver<Result<RemapState, String>>, String> {
@@ -324,6 +356,7 @@ impl DeviceWorkerPool {
 
         let (reply_tx, reply_rx) = oneshot::channel();
         tx.send(WorkerCommand::ResetRemap {
+            profile,
             layer,
             slot_id: slot_id.map(|s| s.to_string()),
             reply: reply_tx,
@@ -334,6 +367,7 @@ impl DeviceWorkerPool {
     }
 
     /// 全ワーカーへ終了を通知してスレッド終了を待機する
+    #[allow(clippy::type_complexity)]
     pub fn shutdown(mut self) {
         self.workers.clear();
         for handle in self.handles.drain(..) {

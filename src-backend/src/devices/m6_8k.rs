@@ -35,10 +35,10 @@ fn m6_slot_to_index(slot_id: &str) -> Result<u8, DeviceError> {
     if let Some((_, idx, _)) = M6_BUTTONS.iter().find(|(id, _, _)| *id == slot_id) {
         return Ok(*idx);
     }
-    if let Some(hex) = slot_id.strip_prefix("btn_") {
-        if let Ok(idx) = u8::from_str_radix(hex, 16) {
-            return Ok(idx);
-        }
+    if let Some(hex) = slot_id.strip_prefix("btn_")
+        && let Ok(idx) = u8::from_str_radix(hex, 16)
+    {
+        return Ok(idx);
     }
     Err(DeviceError::Communication(format!(
         "M6 8K の未知のボタン ID です: {slot_id}"
@@ -80,17 +80,17 @@ fn m6_bytes_to_action(action_type: u8, d0: u8, d1: u8, d2: u8) -> RemapAction {
             }
         }
         0x08 if d0 == 0x07 => {
-        if let Some(key_name) = hid_to_key_name(d2) {
-            RemapAction::Key {
-                key: key_name.to_string(),
-                modifiers: hid_mask_to_modifiers(d1),
-            }
-        } else {
-            RemapAction::Raw {
-                hex: format!("0x{action_type:02X}{d0:02X}{d1:02X}{d2:02X}"),
+            if let Some(key_name) = hid_to_key_name(d2) {
+                RemapAction::Key {
+                    key: key_name.to_string(),
+                    modifiers: hid_mask_to_modifiers(d1),
+                }
+            } else {
+                RemapAction::Raw {
+                    hex: format!("0x{action_type:02X}{d0:02X}{d1:02X}{d2:02X}"),
+                }
             }
         }
-    }
         _ => RemapAction::Raw {
             hex: format!("0x{action_type:02X}{d0:02X}{d1:02X}{d2:02X}"),
         },
@@ -117,9 +117,8 @@ fn m6_action_to_bytes(action: &RemapAction) -> Result<[u8; 4], DeviceError> {
             Ok([0x01, code, 0x00, 0x00])
         }
         RemapAction::Key { key, modifiers } => {
-            let hid = key_name_to_hid(key).ok_or_else(|| {
-                DeviceError::Communication(format!("未対応のキー名です: {key}"))
-            })?;
+            let hid = key_name_to_hid(key)
+                .ok_or_else(|| DeviceError::Communication(format!("未対応のキー名です: {key}")))?;
             let mod_mask = modifiers_to_hid_mask(modifiers);
             Ok([0x02, mod_mask, hid, 0x00])
         }
@@ -139,7 +138,7 @@ fn m6_action_to_bytes(action: &RemapAction) -> Result<[u8; 4], DeviceError> {
 pub struct KeychronM68k;
 
 impl KeychronM68k {
-    fn find_info<'a>(api: &'a HidApi) -> Option<(&'a DeviceInfo, ConnectionMode)> {
+    fn find_info(api: &HidApi) -> Option<(&DeviceInfo, ConnectionMode)> {
         // 有線接続中はドングル側が応答しないため有線 PID を優先
         if let Some(wired) = api.device_list().find(|d| {
             d.vendor_id() == VID
@@ -283,12 +282,13 @@ impl DeviceDriver for KeychronM68k {
     fn remap_capabilities(&self) -> Option<RemapCapabilities> {
         Some(RemapCapabilities {
             kind: RemapKind::MouseButtons,
+            profile_count: 5,
             layer_count: 1,
             rows: None,
             cols: None,
             writable: true,
             notice: Some(
-                "現在アクティブなオンボードプロファイルのボタン割当を読み書きします。".to_string(),
+                "オンボードプロファイル 1〜5 を切り替えてボタン割当を読み書きします。".to_string(),
             ),
             supported_categories: vec![
                 ActionCategory::Mouse,
@@ -298,7 +298,11 @@ impl DeviceDriver for KeychronM68k {
         })
     }
 
-    fn read_remap(&self, api: &HidApi, _layer: u8) -> Result<RemapState, DeviceError> {
+    fn read_remap(&self, api: &HidApi, profile: u8, _layer: u8) -> Result<RemapState, DeviceError> {
+        let target_profile = profile.min(4); // 0..=4 -> プロファイル 1..=5
+        self.switch_profile(api, target_profile + 1)?;
+        thread::sleep(Duration::from_millis(80));
+
         let dev = Self::open_hid(api)?;
         let mut slots = Vec::with_capacity(M6_BUTTONS.len());
 
@@ -314,11 +318,13 @@ impl DeviceDriver for KeychronM68k {
                 if attempt > 0 {
                     thread::sleep(Duration::from_millis(50));
                 }
-                if let Ok((buf, n)) = Self::exchange_b3(&dev, &req) {
-                    if n >= 8 && buf[0] == 0xb4 && buf[1] == 0x62 {
-                        matched = Some((buf, n));
-                        break;
-                    }
+                if let Ok((buf, n)) = Self::exchange_b3(&dev, &req)
+                    && n >= 8
+                    && buf[0] == 0xb4
+                    && buf[1] == 0x62
+                {
+                    matched = Some((buf, n));
+                    break;
                 }
             }
 
@@ -350,6 +356,7 @@ impl DeviceDriver for KeychronM68k {
 
         Ok(RemapState {
             device_id: self.id().to_string(),
+            profile: target_profile, // 追加
             layer: 0,
             capabilities: self.remap_capabilities().unwrap(),
             slots,
@@ -359,10 +366,15 @@ impl DeviceDriver for KeychronM68k {
     fn write_remap(
         &self,
         api: &HidApi,
+        profile: u8,
         _layer: u8,
         slot_id: &str,
         action: &RemapAction,
     ) -> Result<(), DeviceError> {
+        let target_profile = profile.min(4);
+        self.switch_profile(api, target_profile + 1)?;
+        thread::sleep(Duration::from_millis(80));
+
         let btn_idx = m6_slot_to_index(slot_id)?;
         let [act_type, d0, d1, d2] = m6_action_to_bytes(action)?;
         let dev = Self::open_hid(api)?;
@@ -412,7 +424,10 @@ mod tests {
         };
         let bytes = m6_action_to_bytes(&back).unwrap();
         assert_eq!(bytes, [0x01, 0x08, 0x00, 0x00]);
-        assert_eq!(m6_bytes_to_action(bytes[0], bytes[1], bytes[2], bytes[3]), back);
+        assert_eq!(
+            m6_bytes_to_action(bytes[0], bytes[1], bytes[2], bytes[3]),
+            back
+        );
 
         let shortcut = RemapAction::Key {
             key: "C".to_string(),

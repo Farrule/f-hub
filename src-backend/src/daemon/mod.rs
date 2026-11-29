@@ -7,13 +7,13 @@ use crate::config::Config;
 use crate::devices;
 use crate::model::{BatteryInfo, ConnectionMode};
 use crate::server;
-use notifier::{send_os_notification, BatteryMonitor};
+use notifier::{BatteryMonitor, send_os_notification};
 use state::{AppSnapshot, DaemonCommand, DaemonHandle};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
-use tokio::time::{interval, sleep_until, Instant, MissedTickBehavior};
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 use watcher::{ActiveAppWatcher, AppEvent};
 use worker::DeviceWorkerPool;
 
@@ -49,10 +49,7 @@ fn resolve_target_profiles<'a>(cfg: &'a Config, exe_name: &str) -> (&'a str, BTr
     ("default", target)
 }
 
-fn trigger_poll(
-    pool: &DeviceWorkerPool,
-    poll_tx: &mpsc::UnboundedSender<Vec<PollItem>>,
-) {
+fn trigger_poll(pool: &DeviceWorkerPool, poll_tx: &mpsc::UnboundedSender<Vec<PollItem>>) {
     let mut battery_inflight = Vec::new();
     for &(dev_id, dev_name) in pool.battery_targets() {
         match pool.read_battery(dev_id) {
@@ -240,10 +237,8 @@ pub async fn run(
         }
     };
 
-    if open_ui {
-        if let Err(e) = crate::tray::launcher::focus_or_open_ui_window(&ui_url) {
-            tracing::warn!(error = %e, "UI ウィンドウの自動起動に失敗しました");
-        }
+    if open_ui && let Err(e) = crate::tray::launcher::focus_or_open_ui_window(&ui_url) {
+        tracing::warn!(error = %e, "UI ウィンドウの自動起動に失敗しました");
     }
 
     let (watcher, mut rx) = ActiveAppWatcher::start()?;
@@ -300,8 +295,8 @@ pub async fn run(
                     DaemonCommand::SetAutoSwitch { enabled, reply } => {
                         snapshot.auto_switch = enabled;
                         tracing::info!(auto_switch = enabled, "自動切替モードを変更しました");
-                        if enabled {
-                            if let Some(exe) = snapshot.active_exe.clone() {
+                        if enabled
+                            && let Some(exe) = snapshot.active_exe.clone() {
                                 apply_rule_for_exe(
                                     &cfg,
                                     &exe,
@@ -311,18 +306,16 @@ pub async fn run(
                                 ).await;
                                 last_rule = Some(snapshot.active_rule.clone());
                             }
-                        }
                         snapshot.touch();
                         let _ = state_tx.send(snapshot.clone());
                         let _ = reply.send(enabled);
                     }
                     DaemonCommand::RefreshBatteryNow { reply } => {
-                        if let Some(pool) = &pool {
-                            if !poll_in_flight {
+                        if let Some(pool) = &pool
+                            && !poll_in_flight {
                                 poll_in_flight = true;
                                 trigger_poll(pool, &poll_tx);
                             }
-                        }
                         let _ = reply.send(());
                     }
                     DaemonCommand::GetConfig { reply } => {
@@ -351,8 +344,8 @@ pub async fn run(
                             "config.toml を保存・再読込しました"
                         );
 
-                        if snapshot.auto_switch {
-                            if let Some(exe) = snapshot.active_exe.clone() {
+                        if snapshot.auto_switch
+                            && let Some(exe) = snapshot.active_exe.clone() {
                                 apply_rule_for_exe(
                                     &cfg,
                                     &exe,
@@ -362,17 +355,17 @@ pub async fn run(
                                 ).await;
                                 last_rule = Some(snapshot.active_rule.clone());
                             }
-                        }
                         snapshot.touch();
                         let _ = state_tx.send(snapshot.clone());
                         let _ = reply.send(Ok(()));
                     }
                     DaemonCommand::ReadRemap {
                         device_id,
+                        profile,
                         layer,
                         reply,
                     } => match &pool {
-                        Some(p) => match p.read_remap(&device_id, layer) {
+                        Some(p) => match p.read_remap(&device_id, profile, layer) {
                             Ok(rx) => {
                                 tokio::spawn(async move {
                                     let res = rx
@@ -391,12 +384,13 @@ pub async fn run(
                     },
                     DaemonCommand::WriteRemap {
                         device_id,
+                        profile,
                         layer,
                         slot_id,
                         action,
                         reply,
                     } => match &pool {
-                        Some(p) => match p.write_remap(&device_id, layer, &slot_id, &action) {
+                        Some(p) => match p.write_remap(&device_id, profile, layer, &slot_id, &action) {
                             Ok(rx) => {
                                 tokio::spawn(async move {
                                     let res = rx
@@ -415,11 +409,12 @@ pub async fn run(
                     },
                     DaemonCommand::ResetRemap {
                         device_id,
+                        profile,
                         layer,
                         slot_id,
                         reply,
                     } => match &pool {
-                        Some(p) => match p.reset_remap(&device_id, layer, slot_id.as_deref()) {
+                        Some(p) => match p.reset_remap(&device_id, profile, layer, slot_id.as_deref()) {
                             Ok(rx) => {
                                 tokio::spawn(async move {
                                     let res = rx
@@ -625,13 +620,13 @@ async fn handle_manual_switch(
     if !caps.profile {
         return Err(format!("{} はプロファイル切替非対応です", drv.name()));
     }
-    if let Some((min, max)) = caps.profile_slots {
-        if !(min..=max).contains(&slot) {
-            return Err(format!(
-                "{} のスロット番号は {min}〜{max} の範囲で指定してください",
-                drv.name()
-            ));
-        }
+    if let Some((min, max)) = caps.profile_slots
+        && !(min..=max).contains(&slot)
+    {
+        return Err(format!(
+            "{} のスロット番号は {min}〜{max} の範囲で指定してください",
+            drv.name()
+        ));
     }
 
     if lock_auto {

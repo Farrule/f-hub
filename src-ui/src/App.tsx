@@ -139,7 +139,15 @@ export default function App() {
                 onToast={showToast}
               />
             )}
-            {tab === "remap" && <RemapTab devices={snapshot.devices} />}
+            {tab === "remap" && (
+              <RemapTab
+                devices={snapshot.devices.map((d) => ({
+                  id: d.id,
+                  name: d.name,
+                  activeSlot: d.active_slot,
+                }))}
+              />
+            )}
           </>
         )}
       </main>

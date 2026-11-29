@@ -2,8 +2,8 @@ mod api;
 mod assets;
 
 use crate::daemon::state::DaemonHandle;
-use axum::routing::{get, post};
 use axum::Router;
+use axum::routing::{get, post};
 use std::net::SocketAddr;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
@@ -38,7 +38,10 @@ pub async fn serve(
             "/api/devices/{id}/remap",
             get(api::get_device_remap).put(api::put_device_remap),
         )
-        .route("/api/devices/{id}/remap/reset", post(api::reset_device_remap))
+        .route(
+            "/api/devices/{id}/remap/reset",
+            post(api::reset_device_remap),
+        )
         .fallback(assets::static_handler)
         .with_state(handle);
 

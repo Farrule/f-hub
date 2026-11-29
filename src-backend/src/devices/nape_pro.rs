@@ -14,10 +14,13 @@ const PID_24G: u16 = 0xd026;
 const PROBE_ROWS: u8 = 4;
 const PROBE_COLS: u8 = 8;
 
+/// Layer 0 ~ 7
+const NAPE_PRO_LAYERS: u8 = 8;
+
 pub struct KeychronNapePro;
 
 impl KeychronNapePro {
-    fn find_info<'a>(api: &'a HidApi) -> Option<&'a DeviceInfo> {
+    fn find_info(api: &HidApi) -> Option<&DeviceInfo> {
         api.device_list().find(|d| {
             d.vendor_id() == VID
                 && d.product_id() == PID_24G
@@ -101,13 +104,15 @@ impl DeviceDriver for KeychronNapePro {
         ))
     }
 
-    fn read_remap(&self, api: &HidApi, layer: u8) -> Result<RemapState, DeviceError> {
+    fn read_remap(&self, api: &HidApi, _profile: u8, layer: u8) -> Result<RemapState, DeviceError> {
         let info = Self::find_info(api).ok_or(DeviceError::Disconnected)?;
         let dev = info
             .open_device(api)
             .map_err(|e| DeviceError::Communication(format!("オープン失敗: {e}")))?;
 
-        let layer_count = via::get_layer_count(&dev).unwrap_or(4);
+        let layer_count = via::get_layer_count(&dev)
+            .map(|c| c.clamp(1, NAPE_PRO_LAYERS))
+            .unwrap_or(NAPE_PRO_LAYERS);
         let target_layer = layer.min(layer_count.saturating_sub(1));
 
         // まず Layer 0 を 0x04 で走査し、実キーが存在する (row, col) を自動検出
@@ -157,6 +162,7 @@ impl DeviceDriver for KeychronNapePro {
 
         Ok(RemapState {
             device_id: self.id().to_string(),
+            profile: 0, // 追加
             layer: target_layer,
             capabilities: via::build_via_capabilities(
                 rows,
@@ -172,6 +178,7 @@ impl DeviceDriver for KeychronNapePro {
     fn write_remap(
         &self,
         api: &HidApi,
+        _profile: u8,
         layer: u8,
         slot_id: &str,
         action: &RemapAction,
