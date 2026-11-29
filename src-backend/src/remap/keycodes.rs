@@ -51,6 +51,13 @@ const KEY_TABLE: &[(&str, u8)] = &[
     ("RCtrl", 0xE4), ("RShift", 0xE5), ("RAlt", 0xE6), ("RWin", 0xE7),
     // 日本語配列固有キー
     ("Henkan", 0x8A), ("Muhenkan", 0x8B), ("Kana", 0x88), ("Ro", 0x87), ("Yen", 0x89),
+    // テンキー (Numpad)
+    ("NumLock", 0x53), ("NumSlash", 0x54), ("NumAsterisk", 0x55),
+    ("NumMinus", 0x56), ("NumPlus", 0x57), ("NumEnter", 0x58),
+    ("Num1", 0x59), ("Num2", 0x5A), ("Num3", 0x5B),
+    ("Num4", 0x5C), ("Num5", 0x5D), ("Num6", 0x5E),
+    ("Num7", 0x5F), ("Num8", 0x60), ("Num9", 0x61),
+    ("Num0", 0x62), ("NumDot", 0x63),
 ];
 
 /// メディアコマンド ⇔ QMK 16bit コード対応表
@@ -154,14 +161,25 @@ pub fn action_to_qmk(action: &RemapAction) -> Result<u16, String> {
             .find(|(c, _)| c.eq_ignore_ascii_case(command))
             .map(|(_, code)| *code)
             .ok_or_else(|| format!("未対応のメディアコマンドです: {command}")),
-        RemapAction::Special { code } => match code.to_ascii_lowercase().as_str() {
-            "mo_1" => Ok(0x5221), // MO(1) in VIA/QMK
-            "mo_2" => Ok(0x5222), // MO(2)
-            "mo_3" => Ok(0x5223), // MO(3)
-            "tg_1" => Ok(0x5241), // TG(1)
-            "tg_2" => Ok(0x5242), // TG(2)
-            other => Err(format!("VIA で未対応の特殊機能です: {other}")),
-        },
+        RemapAction::Special { code } => {
+            let lower = code.to_ascii_lowercase();
+            if let Some(n) = lower.strip_prefix("to_").and_then(|s| s.parse::<u16>().ok()) {
+                if n <= 31 {
+                    return Ok(0x5200 + n);
+                }
+            }
+            if let Some(n) = lower.strip_prefix("mo_").and_then(|s| s.parse::<u16>().ok()) {
+                if n <= 31 {
+                    return Ok(0x5220 + n);
+                }
+            }
+            if let Some(n) = lower.strip_prefix("tg_").and_then(|s| s.parse::<u16>().ok()) {
+                if n <= 31 {
+                    return Ok(0x5240 + n);
+                }
+            }
+            Err(format!("VIA で未対応の特殊機能です: {code}"))
+        }
         RemapAction::Raw { hex } => {
             let trimmed = hex.trim_start_matches("0x").trim_start_matches("0X");
             u16::from_str_radix(trimmed, 16)
@@ -175,11 +193,21 @@ pub fn qmk_to_action(code: u16) -> RemapAction {
     match code {
         QMK_KC_NO => return RemapAction::Disabled,
         QMK_KC_TRNS => return RemapAction::Default,
-        0x5221 => return RemapAction::Special { code: "mo_1".to_string() },
-        0x5222 => return RemapAction::Special { code: "mo_2".to_string() },
-        0x5223 => return RemapAction::Special { code: "mo_3".to_string() },
-        0x5241 => return RemapAction::Special { code: "tg_1".to_string() },
-        0x5242 => return RemapAction::Special { code: "tg_2".to_string() },
+        0x5200..=0x521F => {
+            return RemapAction::Special {
+                code: format!("to_{}", code - 0x5200),
+            };
+        }
+        0x5220..=0x523F => {
+            return RemapAction::Special {
+                code: format!("mo_{}", code - 0x5220),
+            };
+        }
+        0x5240..=0x525F => {
+            return RemapAction::Special {
+                code: format!("tg_{}", code - 0x5240),
+            };
+        }
         _ => {}
     }
 

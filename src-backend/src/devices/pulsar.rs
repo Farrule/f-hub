@@ -1,7 +1,10 @@
 use crate::devices::driver::DeviceDriver;
 use crate::model::{
     BatteryInfo, Capabilities, ChargingState, ConnectionMode, DeviceError, DeviceKind,
-    DevicePresence,
+    DevicePresence, ProfileResult,
+};
+use crate::remap::types::{
+    ActionCategory, RemapAction, RemapCapabilities, RemapKind, RemapSlot, RemapState,
 };
 use hidapi::{DeviceInfo, HidApi, HidDevice};
 use std::thread;
@@ -9,6 +12,87 @@ use std::time::Duration;
 
 const VID: u16 = 0x3710;
 const PID_DONGLE: u16 = 0x5404;
+
+/// Feinmann F01 の対象ボタン (slot_id, btn_id, 表示ラベル, デフォルト機能コード)
+const PULSAR_BUTTONS: &[(&str, u8, &str, u8)] = &[
+    ("btn_01", 0x01, "左クリック", 0x01),
+    ("btn_02", 0x02, "右クリック", 0x02),
+    ("btn_03", 0x03, "中クリック", 0x03),
+    ("btn_04", 0x04, "サイド戻る", 0x04),
+    ("btn_05", 0x05, "サイド進む", 0x05),
+    ("btn_0b", 0x0b, "DPI ボタン", 0x0b),
+];
+
+fn pulsar_slot_info(slot_id: &str) -> Result<(u8, u8), DeviceError> {
+    PULSAR_BUTTONS
+        .iter()
+        .find(|(id, _, _, _)| *id == slot_id)
+        .map(|(_, btn_id, _, def_func)| (*btn_id, *def_func))
+        .ok_or_else(|| {
+            DeviceError::Communication(format!(
+                "Pulsar Feinmann F01 の未知のボタン ID です: {slot_id}"
+            ))
+        })
+}
+
+fn pulsar_func_to_action(func_code: u8) -> RemapAction {
+    match func_code {
+        0x00 => RemapAction::Disabled,
+        0x01 => RemapAction::MouseButton {
+            button: "left".to_string(),
+        },
+        0x02 => RemapAction::MouseButton {
+            button: "right".to_string(),
+        },
+        0x03 => RemapAction::MouseButton {
+            button: "middle".to_string(),
+        },
+        0x04 => RemapAction::MouseButton {
+            button: "back".to_string(),
+        },
+        0x05 => RemapAction::MouseButton {
+            button: "forward".to_string(),
+        },
+        0x0b => RemapAction::Special {
+            code: "dpi_cycle".to_string(),
+        },
+        other => RemapAction::Raw {
+            hex: format!("0x{other:02X}"),
+        },
+    }
+}
+
+fn pulsar_action_to_func(action: &RemapAction, default_func: u8) -> Result<u8, DeviceError> {
+    match action {
+        RemapAction::Default => Ok(default_func),
+        RemapAction::Disabled => Ok(0x00),
+        RemapAction::MouseButton { button } => match button.as_str() {
+            "left" => Ok(0x01),
+            "right" => Ok(0x02),
+            "middle" => Ok(0x03),
+            "back" => Ok(0x04),
+            "forward" => Ok(0x05),
+            other => Err(DeviceError::Communication(format!(
+                "Pulsar で未対応のマウスボタンです: {other}"
+            ))),
+        },
+        RemapAction::Special { code } => match code.as_str() {
+            "dpi_cycle" => Ok(0x0b),
+            other => Err(DeviceError::Communication(format!(
+                "Pulsar で未対応の特殊機能です: {other}"
+            ))),
+        },
+        RemapAction::Raw { hex } => {
+            let trimmed = hex.trim_start_matches("0x").trim_start_matches("0X");
+            u8::from_str_radix(trimmed, 16).map_err(|_| {
+                DeviceError::Communication(format!("不正な 8bit Raw コードです: {hex}"))
+            })
+        }
+        other => Err(DeviceError::Communication(format!(
+            "Pulsar Feinmann F01 はこのアクション種別に未対応です: {other:?}"
+        ))),
+    }
+}
 
 pub struct PulsarFeinmannF01;
 
@@ -20,6 +104,12 @@ impl PulsarFeinmannF01 {
                 && d.interface_number() == 3
                 && d.usage_page() == 0xffff
         })
+    }
+
+    fn open_hid(api: &HidApi) -> Result<HidDevice, DeviceError> {
+        let info = Self::find_info(api).ok_or(DeviceError::Disconnected)?;
+        info.open_device(api)
+            .map_err(|e| DeviceError::Communication(format!("オープン失敗: {e}")))
     }
 
     fn build_packet(header: &[u8]) -> [u8; 65] {
@@ -94,10 +184,7 @@ impl DeviceDriver for PulsarFeinmannF01 {
     }
 
     fn read_battery(&self, api: &HidApi) -> Result<BatteryInfo, DeviceError> {
-        let info = Self::find_info(api).ok_or(DeviceError::Disconnected)?;
-        let dev = info
-            .open_device(api)
-            .map_err(|e| DeviceError::Communication(format!("オープン失敗: {e}")))?;
+        let dev = Self::open_hid(api)?;
 
         let bat_resp = Self::query(&dev, &[0x00, 0x08, 0x81, 0x01])?;
         let percent = bat_resp[7];
@@ -119,25 +206,130 @@ impl DeviceDriver for PulsarFeinmannF01 {
         })
     }
 
-    fn switch_profile(
-        &self,
-        api: &HidApi,
-        slot: u8,
-    ) -> Result<crate::model::ProfileResult, DeviceError> {
+    fn switch_profile(&self, api: &HidApi, slot: u8) -> Result<ProfileResult, DeviceError> {
         if !(1..=6).contains(&slot) {
             return Err(DeviceError::Communication(
                 "Pulsar のプロファイル番号は 1〜6 を指定してください".to_string(),
             ));
         }
-        let info = Self::find_info(api).ok_or(DeviceError::Disconnected)?;
-        let dev = info
-            .open_device(api)
-            .map_err(|e| DeviceError::Communication(format!("オープン失敗: {e}")))?;
+        let dev = Self::open_hid(api)?;
 
         let resp = Self::query(&dev, &[0x00, 0x02, 0x06, 0x01, 0x00, 0x00, slot])?;
-        Ok(crate::model::ProfileResult {
+        Ok(ProfileResult {
             slot,
             message: format!("プロファイル {slot} へ切替完了 (resp={:02x?})", &resp[..8]),
         })
+    }
+
+    fn remap_capabilities(&self) -> Option<RemapCapabilities> {
+        Some(RemapCapabilities {
+            kind: RemapKind::MouseButtons,
+            layer_count: 6,
+            rows: None,
+            cols: None,
+            writable: true,
+            notice: Some(
+                "レイヤー 0〜5 は Feinmann F01 のオンボードプロファイル 1〜6 に対応します。"
+                    .to_string(),
+            ),
+            supported_categories: vec![ActionCategory::Mouse, ActionCategory::Special],
+        })
+    }
+
+    fn read_remap(&self, api: &HidApi, layer: u8) -> Result<RemapState, DeviceError> {
+        let layer_idx = layer.min(5);
+        let profile = layer_idx + 1;
+        let dev = Self::open_hid(api)?;
+        let mut slots = Vec::with_capacity(PULSAR_BUTTONS.len());
+
+        for (slot_id, btn_id, label, def_func) in PULSAR_BUTTONS {
+            // 書込 [00, 04, 01, 06, ...] に対応する読出クエリ (bit7=読出フラグ 0x81)
+            let req = [0x00, 0x04, 0x81, 0x06, 0x00, 0x00, profile, *btn_id];
+            let action = match Self::query(&dev, &req) {
+                Ok(resp) => {
+                    tracing::debug!(
+                        slot = slot_id,
+                        profile = profile,
+                        raw = %format!("{:02X?}", &resp[..16]),
+                        "Pulsar リマップ読出応答"
+                    );
+                    // buf[0]=ReportID, buf[1..7]=ヘッダ, buf[7]=profile, buf[8]=btn_id, buf[9]=0x01, buf[10]=func_code
+                    let func = resp.get(10).copied().unwrap_or(*def_func);
+                    pulsar_func_to_action(func)
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        slot = slot_id,
+                        profile = profile,
+                        error = %e,
+                        "Pulsar リマップ読出フォールバック"
+                    );
+                    pulsar_func_to_action(*def_func)
+                }
+            };
+
+            slots.push(RemapSlot {
+                slot_id: (*slot_id).to_string(),
+                label: (*label).to_string(),
+                row: None,
+                col: None,
+                action,
+            });
+        }
+
+        Ok(RemapState {
+            device_id: self.id().to_string(),
+            layer: layer_idx,
+            capabilities: self.remap_capabilities().unwrap(),
+            slots,
+        })
+    }
+
+    fn write_remap(
+        &self,
+        api: &HidApi,
+        layer: u8,
+        slot_id: &str,
+        action: &RemapAction,
+    ) -> Result<(), DeviceError> {
+        let profile = layer.min(5) + 1;
+        let (btn_id, def_func) = pulsar_slot_info(slot_id)?;
+        let func_code = pulsar_action_to_func(action, def_func)?;
+        let dev = Self::open_hid(api)?;
+
+        let req = [
+            0x00, 0x04, 0x01, 0x06, 0x00, 0x00, profile, btn_id, 0x01, func_code,
+        ];
+        let resp = Self::query(&dev, &req)?;
+        tracing::debug!(
+            slot = slot_id,
+            profile = profile,
+            func = format!("0x{func_code:02X}"),
+            raw = %format!("{:02X?}", &resp[..16]),
+            "Pulsar リマップ書込応答"
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pulsar_action_roundtrip() {
+        let back = RemapAction::MouseButton {
+            button: "back".to_string(),
+        };
+        let code = pulsar_action_to_func(&back, 0x04).unwrap();
+        assert_eq!(code, 0x04);
+        assert_eq!(pulsar_func_to_action(code), back);
+
+        let dpi = RemapAction::Special {
+            code: "dpi_cycle".to_string(),
+        };
+        let dpi_code = pulsar_action_to_func(&dpi, 0x0b).unwrap();
+        assert_eq!(dpi_code, 0x0b);
+        assert_eq!(pulsar_func_to_action(dpi_code), dpi);
     }
 }
