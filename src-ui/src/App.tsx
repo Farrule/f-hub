@@ -10,7 +10,8 @@ import {
   WifiOff,
 } from "lucide-react";
 import { DashboardTab } from "./components/DashboardTab";
-import { RemapPlaceholderTab } from "./components/RemapPlaceholderTab";
+// import { RemapPlaceholderTab } from "./components/RemapPlaceholderTab";
+import { RemapTab } from "./components/RemapTab";
 import { RulesTab } from "./components/RulesTab";
 import { SettingsTab } from "./components/SettingsTab";
 import { useHub } from "./hooks/useHub";
@@ -138,9 +139,7 @@ export default function App() {
                 onToast={showToast}
               />
             )}
-            {tab === "remap" && (
-              <RemapPlaceholderTab devices={snapshot.devices} />
-            )}
+            {tab === "remap" && <RemapTab devices={snapshot.devices} />}
           </>
         )}
       </main>
